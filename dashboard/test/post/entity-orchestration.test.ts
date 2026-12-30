@@ -350,6 +350,17 @@ test("refinement F3: a cached v3 client meets the v3 tombstone as version_mismat
   assert.ok(!/data-retry/.test(r.lastRender), "version_mismatch is terminal, never retryable");
 });
 
+test("shard transport v5: a cached v4 client meets the v4 tombstone as version_mismatch, not a retry", async () => {
+  /* Positional `rows`/`deltas` records moved the transport to .v5.json and left
+     `index.v4.json` serving a tombstone. This serves the EXACT bytes that route emits. */
+  const family = validFilerFamily();
+  const tombstone = JSON.parse('{"v":5,"kind":"filer-index-upgrade-required"}');
+  const r = await runFilerWith(tombstone, family.shards, family.cik);
+  assert.equal(r.state, "version_mismatch", "a version discriminator mismatch is not bad_payload");
+  assert.deepEqual(r.urls, [FILER_INDEX_PATH], "a mismatched version must not go on to fetch shards");
+  assert.ok(!/data-retry/.test(r.lastRender), "version_mismatch is terminal, never retryable");
+});
+
 /** A DOM-free stand-in for the clicked element: `dispatchEntityClick` only ever
     asks for `closest()`, so a stub answering that is the whole surface. */
 function clickTarget(attrs: Record<string, string>, dataset: Record<string, string>): Element {

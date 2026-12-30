@@ -553,7 +553,7 @@ def test_tail_payload_is_the_full_filer_payload_v1(tmp_path, monkeypatch):
     assert dist["shard_count"] == 1
     assert dist["shard_limit"] == 4_096
     assert dist["routing_index_files"] == 1
-    assert dist["v1_transition_files"] == 3  # v1 + v2 (M2-12) + v3 (refinement F3) tombstones
+    assert dist["v1_transition_files"] == 4  # v1, v2 (M2-12), v3 (refinement F3), v4 (positional) tombstones
     assert dist["fragment_target_bytes"] == 768 * 1024
     assert dist["fragment_parts_limit"] == 64
     assert dist["fragment_sizing_sentinel"] == 99_999
@@ -666,7 +666,9 @@ def test_filer_payload_byte_parity_with_the_dashboard_assembler():
                     "period": fragment["period"],
                     "start": fragment["start"],
                     "records": (
-                        len(fragment["data"])
+                        fragment["data"]["n"]
+                        if fragment["section"] in ("rows", "deltas")
+                        else len(fragment["data"])
                         if isinstance(fragment["data"], list)
                         else None
                     ),
@@ -675,6 +677,11 @@ def test_filer_payload_byte_parity_with_the_dashboard_assembler():
                             "utf-8"
                         )
                     ),
+                    "entry_sha256": hashlib.sha256(
+                        measure_inst_derive._fragment_entry_json(fragment).encode(
+                            "utf-8"
+                        )
+                    ).hexdigest(),
                 }
                 for fragment in fragments
             ],
@@ -710,6 +717,61 @@ def test_filer_payload_byte_parity_with_the_dashboard_assembler():
     period = cap_case["generateRows"]["period"]
     assert payload["totalsByPeriod"][period] == cap_case["generateRows"]["count"]
     assert len(payload["rowsByPeriod"][period]) < payload["totalsByPeriod"][period]
+
+
+def _parity_transport_case() -> dict:
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures" / "filer_payload_parity.v1.json")
+        .read_text(encoding="utf-8")
+    )
+    (case,) = fixture["transport_cases"]
+    return case
+
+
+def test_packed_records_reproduce_the_shared_transport_literal():
+    """Shard transport v5: the mixed-shape record list (two 16-field row shapes,
+    14- and 17-field deltas) packs to the fixture's literal, which the dashboard
+    suite asserts independently, and unpacks to the records in their own key
+    order, nulls and absent fields included."""
+    case = _parity_transport_case()
+    packed = measure_inst_derive._pack_records(case["records"])
+    assert measure_inst_derive._dumps(packed) == case["expected_packed"]
+    assert [len(s) for s in packed["shapes"]] == [16, 16, 14, 17]
+    unpacked = measure_inst_derive._unpack_records(json.loads(case["expected_packed"]))
+    assert [list(r.items()) for r in unpacked] == [
+        list(r.items()) for r in case["records"]
+    ]
+
+
+def test_unpack_rejects_every_malformed_packed_body():
+    good = json.loads(_parity_transport_case()["expected_packed"])
+
+    def mutated(fn):
+        body = json.loads(json.dumps(good))
+        fn(body)
+        return body
+
+    cases = [
+        mutated(lambda b: b.update(extra=1)),
+        mutated(lambda b: b.update(n=0)),
+        mutated(lambda b: b.update(n=b["n"] + 1)),
+        mutated(lambda b: b.update(n=True)),
+        mutated(lambda b: (b["shapes"].append([]), b["records"].append([len(b["shapes"]) - 1]),
+                           b.update(n=b["n"] + 1))),
+        mutated(lambda b: b["shapes"][0].append("cik")),
+        mutated(lambda b: b["shapes"][0].__setitem__(0, 7)),
+        mutated(lambda b: b["records"].__setitem__(0, {"0": 0})),
+        mutated(lambda b: b["records"][0].__setitem__(0, 9)),
+        mutated(lambda b: b["records"][0].__setitem__(0, 0.5)),
+        mutated(lambda b: b["records"][0].pop()),
+        mutated(lambda b: b["shapes"].append(["unused"])),
+        # Same canonical-shape table as the dashboard suite: shapes 0/1 are both 16 wide.
+        mutated(lambda b: b["records"][0].__setitem__(0, 1)),
+        mutated(lambda b: b["shapes"][1].__setitem__(15, "issuer_key")),
+    ]
+    for body in cases:
+        with pytest.raises(ValueError):
+            measure_inst_derive._unpack_records(body)
 
 
 def test_fragment_cut_uses_the_literal_five_digit_sizing_sentinel(monkeypatch):
