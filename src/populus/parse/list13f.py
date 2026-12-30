@@ -608,7 +608,7 @@ def parse_list13f_text(data: str, *, quarter: str) -> ParsedList13f:
 
 
 #: Ceiling on pages the 13(f) list parser will walk. NOT the House PTR ceiling
-#: (``house_ptr.MAX_PDF_PAGES`` = 200): a PTR is a handful of pages, while the
+#: (``house_ptr.MAX_PDF_PAGES`` = 500): a PTR is usually a few pages, while the
 #: SEC Official 13(f) List is hundreds. Measured on the real lists in
 #: data-cache/13flist (2026-10-05): 2025q1 675, 2025q2 686, 2025q3 701,
 #: 2025q4 716, 2026q1 727, 2026q2 748 — growing ~15 pages a quarter. Sharing
