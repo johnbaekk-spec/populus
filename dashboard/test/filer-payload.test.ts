@@ -34,11 +34,13 @@ import {
   assembleFilerPayload,
   filerShardPath,
   fragmentFilerPayload,
+  packFilerRecords,
   parseFilerFragmentV2,
   parseFilerPayload,
   readServingFilings,
   reassembleFilerFragments,
   serializeFilerFragmentEntry,
+  unpackFilerRecords,
   type FilerFragmentV2,
   type FilerPayloadV1,
 } from "../src/lib/filer-payload.ts";
@@ -629,8 +631,8 @@ test("the shard constants MIRROR src/populus/inst_budget.py — no second source
 });
 
 test("the routing-index and shard paths agree between producer and driver", () => {
-  assert.equal(FILER_INDEX_PATH, "/institutional/data/filers/index.v4.json");
-  assert.equal(filerShardPath(0), "/institutional/data/filers/0.v4.json");
+  assert.equal(FILER_INDEX_PATH, "/institutional/data/filers/index.v5.json");
+  assert.equal(filerShardPath(0), "/institutional/data/filers/0.v5.json");
 });
 
 /* ---------- STRICT: unknown fields reject at every level (Codex F6) ---------- */
@@ -850,6 +852,7 @@ interface ParityCase {
       start: number;
       records: number | null;
       entry_utf8_bytes: number;
+      entry_sha256: string;
     }[];
   };
 }
@@ -869,6 +872,12 @@ function expandParityRows(c: ParityCase): unknown[][] {
   return rows;
 }
 
+interface TransportCase { name: string; records: Record<string, unknown>[]; expected_packed: string }
+
+const PARITY_FIXTURE = JSON.parse(
+  readFileSync(path.join(REPO_ROOT, "tests", "fixtures", "filer_payload_parity.v1.json"), "utf-8"),
+) as { columns: string[]; cases: ParityCase[]; transport_cases: TransportCase[] };
+
 test("F2 byte parity: assembleFilerPayload reproduces the shared fixture's canonical bytes", () => {
   /* Codex F2: the T0 measurement (scripts/measure_inst_derive.py) and THIS
      production assembler must serialize the identical FilerPayloadV1 from the
@@ -879,9 +888,7 @@ test("F2 byte parity: assembleFilerPayload reproduces the shared fixture's canon
      tests/test_inst_snapshot_script.py. Byte equality is asserted directly on
      small cases and via sha256+length over the full serialization on the
      multi-MB cap case (a hash over all bytes IS byte equality). */
-  const fixture = JSON.parse(
-    readFileSync(path.join(REPO_ROOT, "tests", "fixtures", "filer_payload_parity.v1.json"), "utf-8"),
-  ) as { columns: string[]; cases: ParityCase[] };
+  const fixture = PARITY_FIXTURE;
   assert.deepEqual(
     fixture.cases.map((c) => c.name),
     ["flags_sort_ties_null_heavy_referenced_only", "window_null_empty_rows", "cap_boundary_over_embed_cap"],
@@ -924,8 +931,12 @@ test("F2 byte parity: assembleFilerPayload reproduces the shared fixture's canon
           section: fragment.section,
           period: fragment.period,
           start: fragment.start,
-          records: Array.isArray(fragment.data) ? fragment.data.length : null,
+          records: fragment.section === "rows" || fragment.section === "deltas"
+            ? (fragment.data as { n: number }).n
+            : Array.isArray(fragment.data) ? fragment.data.length : null,
           entry_utf8_bytes: Buffer.byteLength(serializeFilerFragmentEntry(fragment)),
+          entry_sha256: createHash("sha256")
+            .update(serializeFilerFragmentEntry(fragment), "utf-8").digest("hex"),
         })),
       };
       assert.deepEqual(
@@ -961,6 +972,100 @@ test("F2 byte parity: assembleFilerPayload reproduces the shared fixture's canon
   }
 });
 
+
+/* ---------- shard transport v5: positional records ---------- */
+
+test("v5: mixed-shape records pack to the shared Python literal and unpack in their own key order", () => {
+  assert.equal(PARITY_FIXTURE.transport_cases.length, 1);
+  const c = PARITY_FIXTURE.transport_cases[0]!;
+  const packed = packFilerRecords(c.records);
+  assert.equal(JSON.stringify(packed), c.expected_packed, "packed bytes match the Python mirror");
+  assert.deepEqual(packed.shapes.map((s) => s.length), [16, 16, 14, 17]);
+  const unpacked = unpackFilerRecords(JSON.parse(c.expected_packed), "case");
+  assert.equal(JSON.stringify(unpacked), JSON.stringify(c.records), "raw order, nulls and absences survive");
+  // An undefined-valued key is absent in object JSON, so it must stay absent, never become null.
+  const wire = JSON.parse(JSON.stringify(packFilerRecords([{ a: 1, b: undefined, c: null }])));
+  assert.equal(JSON.stringify(unpackFilerRecords(wire, "undef")), '[{"a":1,"c":null}]');
+});
+
+test("v5: only the packer's canonical shape list decodes (same table as the Python suite)", () => {
+  const good = JSON.parse(PARITY_FIXTURE.transport_cases[0]!.expected_packed);
+  const cases: [string, (d: Record<string, any>) => void][] = [
+    // Record shapes are [0,1,0,2,3,2] and shapes 0/1 are both 16 wide: issuer_key vs ticker last.
+    ["same-width index swap before first use", (d) => { d.records[0][0] = 1; }],
+    ["duplicate ordered field list", (d) => { d.shapes[1][15] = "issuer_key"; }],
+    ["unused shape", (d) => { d.shapes.push(["unused"]); }],
+  ];
+  for (const [name, mutate] of cases) {
+    const body = structuredClone(good);
+    mutate(body);
+    assert.throws(() => unpackFilerRecords(body, "case"),
+      (err: unknown) => err instanceof FilerPayloadError && err.code === "bad_payload", name);
+  }
+});
+
+test("v5: reassembly rejects every malformed packed body as bad_payload, never partial rows", () => {
+  const db = fixtureDb();
+  try {
+    const fragments = fragmentFilerPayload(assemble(db));
+    const rowsAt = fragments.findIndex((f) => f.section === "rows");
+    assert.ok(rowsAt > 0);
+    const mutations: [string, (d: Record<string, any>) => void][] = [
+      ["unknown key", (d) => { d.extra = 1; }],
+      ["n zero", (d) => { d.n = 0; }],
+      ["n not an integer", (d) => { d.n = 1.5; }],
+      ["n above the record count (truncated body)", (d) => { d.n += 1; }],
+      ["empty shape", (d) => { d.shapes.push([]); d.records.push([d.shapes.length - 1]); d.n += 1; }],
+      ["duplicate field", (d) => { d.shapes[0].push(d.shapes[0][0]); }],
+      ["non-string field", (d) => { d.shapes[0][0] = 7; }],
+      ["record not an array", (d) => { d.records[0] = Object.assign({}, d.records[0], { length: d.records[0].length }); }],
+      ["shape index out of range", (d) => { d.records[0][0] = 9; }],
+      ["shape index not an integer", (d) => { d.records[0][0] = 0.5; }],
+      ["short record", (d) => { d.records[0].pop(); }],
+      ["long record", (d) => { d.records[0].push(null); }],
+      ["unused shape", (d) => { d.shapes.push(["unused"]); }],
+    ];
+    for (const [name, mutate] of mutations) {
+      const wire = JSON.parse(JSON.stringify(fragments)) as FilerFragmentV2[];
+      mutate(wire[rowsAt]!.data as Record<string, any>);
+      assert.throws(
+        () => reassembleFilerFragments(wire, wire[0]!.cik),
+        // The transport layer must refuse it, before the payload validator sees a row.
+        (err: unknown) => err instanceof FilerPayloadError && err.code === "bad_payload"
+          && /rows fragment \d+ data/.test(err.message),
+        name,
+      );
+    }
+    const legacy = JSON.parse(JSON.stringify(fragments)) as FilerFragmentV2[];
+    legacy[rowsAt]!.data = unpackFilerRecords(legacy[rowsAt]!.data, "rows");
+    assert.throws(() => parseFilerFragmentV2(legacy[rowsAt]), /rows fragment data is not an object/,
+      "a v4 object-per-record body is refused");
+  } finally {
+    db.close();
+  }
+});
+
+test("v5: a __proto__ field name stays an own key and the strict validator rejects it", () => {
+  const db = fixtureDb();
+  try {
+    const fragments = fragmentFilerPayload(assemble(db));
+    const wire = JSON.parse(JSON.stringify(fragments)) as FilerFragmentV2[];
+    const rows = wire.find((f) => f.section === "rows")!.data as { shapes: string[][]; records: unknown[][] };
+    rows.shapes[0]!.push("__proto__");
+    for (const record of rows.records) if (record[0] === 0) record.push({ polluted: true });
+    const decoded = unpackFilerRecords(rows, "rows");
+    assert.ok(Object.hasOwn(decoded[0]!, "__proto__"));
+    assert.equal(Object.getPrototypeOf(decoded[0]!), Object.prototype);
+    assert.equal(({} as Record<string, unknown>).polluted, undefined);
+    assert.throws(
+      () => reassembleFilerFragments(wire, wire[0]!.cik),
+      (err: unknown) => err instanceof FilerPayloadError && err.code === "bad_payload"
+        && /unknown key/.test(err.message),
+    );
+  } finally {
+    db.close();
+  }
+});
 
 test("F3: a holding row carrying another filer's cik is bad_payload naming the path", () => {
   const payload = structuredClone(assemble(fixtureDb()));

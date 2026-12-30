@@ -1,14 +1,18 @@
 import type { APIRoute } from "astro";
-import { filerTailShards, getBuildData } from "../../../../lib/data";
 
-/* ACTIVE tail index, URL family v4: CIK -> [first shard, last shard, exact
-   fragments]. The `.v4.json` in the path is the TRANSPORT version (bumped by
-   M2-12 when `deltaTotalsByPeriod` became required, and again by the
-   refinement review's F3 when `kindsByPeriod`, `discontinuityPeriods` and
-   `typing` did); the fragment envelopes it routes to still carry their own
-   `v: 2` schema discriminator. Two different version numbers, deliberately —
-   `index.v2.json` and `index.v3.json` beside this file are tombstones. */
-export const GET: APIRoute = () =>
-  new Response(filerTailShards(getBuildData()).indexBody, {
+/* Transition tombstone only (shard transport v5).
+
+   `rows` and `deltas` fragments moved from one JSON object per record to
+   positional records with one field list per record shape. A cached v4 client
+   cannot decode that body, and its strict validator would fail it as a
+   RETRYABLE `bad_payload`, so the data moved to `.v5.json` and this body turns
+   the skew into `version_mismatch` — the precedent the v1, v2 and v3
+   tombstones beside it set. */
+
+const BODY = '{"v":5,"kind":"filer-index-upgrade-required"}';
+
+export const GET: APIRoute = () => {
+  return new Response(BODY, {
     headers: { "Content-Type": "application/json; charset=utf-8" },
   });
+};
