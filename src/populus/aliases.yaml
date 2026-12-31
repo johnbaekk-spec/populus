@@ -25,11 +25,11 @@
 # time-travel (G14). Overlapping applicable rows for one (alias, date) are a
 # defect caught by the CI invariant test (members.alias_overlap_errors).
 #
-# Every entry below was verified against data-cache/legislators (name parts,
-# bioguide, per-chamber first-term start) and the observed filer strings in
-# the House index / Senate eFD index / kadoa seed on 2026-07-23. The dominant
-# class is a legislators first name recorded only in its short form ("Ro",
-# "Rick", "Tommy") while the disclosure source prints the formal form.
+# Each entry's note records its own evidence: the filer string the source
+# prints, the legislators name parts, and the member's terms on the filing
+# dates (state, district, or when service or the seat began). Most rows are
+# a legislators first name recorded only in its short form ("Ro", "Rick",
+# "Tommy") while the disclosure source prints the formal form.
 aliases:
   - alias: "Khanna, Rohit"
     chamber: house
@@ -284,3 +284,231 @@ aliases:
     note: >-
       Senate eFD prints "Rounds, M. Michael" (Marion Michael); legislators
       records "Mike Rounds". SD Senate service from 2015-01-06.
+  - alias: "Axne, Cindy"
+    chamber: house
+    state: IA
+    district: "3"
+    valid_from: "2019-01-03"
+    bioguide_id: A000378
+    note: >-
+      House filings print "Axne, Cindy"; legislators records "Cynthia Axne".
+      IA-3 on every filing date; first House term 2019-01-03.
+  - alias: "Buck, Kenneth R."
+    chamber: house
+    state: CO
+    district: "4"
+    valid_from: "2015-01-06"
+    bioguide_id: B001297
+    note: >-
+      House filings print "Buck, Kenneth R."; legislators records "Ken Buck".
+      CO-4 on every filing date; first House term 2015-01-06.
+  - alias: "Cawthorn, David Madison"
+    chamber: house
+    state: NC
+    district: "11"
+    valid_from: "2021-01-03"
+    bioguide_id: C001104
+    note: >-
+      House filings print the formal first name "David Madison"; legislators
+      records "Madison Cawthorn". NC-11; only term from 2021-01-03.
+  - alias: "Costa, James M."
+    chamber: house
+    state: CA
+    district: "16"
+    valid_from: "2013-01-03"
+    valid_to: "2023-01-03"
+    bioguide_id: C001059
+    note: >-
+      House filing prints "Costa, James M."; legislators records "Jim Costa".
+      CA-16 era only (2013-01-03 to 2023-01-03); CA-21 from 2023.
+  - alias: "Craig, Angela Dawn"
+    chamber: house
+    state: MN
+    district: "2"
+    valid_from: "2019-01-03"
+    bioguide_id: C001119
+    note: >-
+      House filings print "Craig, Angela Dawn"; legislators records "Angie
+      Craig". MN-2 on every filing date; first House term 2019-01-03.
+  - alias: "Graves, John Thomas Jr."
+    chamber: house
+    state: GA
+    district: "14"
+    valid_from: "2013-01-03"
+    bioguide_id: G000560
+    note: >-
+      House filing prints "Graves, John Thomas Jr."; legislators records "Tom
+      Graves". Thomas rules out Garret (LA-6) and Sam B. (MO-6) Graves. GA-14
+      from 2013-01-03.
+  - alias: "McEachin, Aston Donald"
+    chamber: house
+    state: VA
+    district: "4"
+    valid_from: "2017-01-03"
+    bioguide_id: M001200
+    note: >-
+      House filings spell out "Aston Donald"; legislators records "A. Donald
+      McEachin". VA-4; first House term 2017-01-03.
+  - alias: "Moore, Felix Barry"
+    chamber: house
+    state: AL
+    district: "2"
+    valid_from: "2021-01-03"
+    valid_to: "2025-01-03"
+    bioguide_id: M001212
+    note: >-
+      House filings print "Moore, Felix Barry"; legislators records first name
+      "Barry". Felix Barry rules out Gwen (WI-4) and Blake David (UT-1) Moore.
+      AL-2 era only (2021-01-03 to 2025-01-03); AL-1 from 2025.
+  - alias: "Murphy, Greg Francis"
+    chamber: house
+    state: NC
+    district: "3"
+    valid_from: "2019-09-17"
+    bioguide_id: M001210
+    note: >-
+      House filings print "Murphy, Greg Francis"; legislators records "Gregory
+      Francis Murphy". Greg Francis rules out Stephanie N. Murphy (FL-7). NC-3;
+      first House term 2019-09-17.
+  - alias: "Stauber, Peter Allen"
+    chamber: house
+    state: MN
+    district: "8"
+    valid_from: "2019-01-03"
+    bioguide_id: S001212
+    note: >-
+      House filing prints "Stauber, Peter Allen"; legislators records "Pete
+      Stauber". MN-8; first House term 2019-01-03.
+  - alias: "Takai, Kyle Mark"
+    chamber: house
+    state: HI
+    district: "1"
+    valid_from: "2015-01-06"
+    bioguide_id: T000473
+    note: >-
+      House filing prints "Takai, Kyle Mark"; legislators records first name
+      "Mark". HI-1; only term from 2015-01-06.
+  - alias: "Taylor, Nicholas V."
+    chamber: house
+    state: TX
+    district: "3"
+    valid_from: "2019-01-03"
+    bioguide_id: T000479
+    note: >-
+      House filings print "Taylor, Nicholas V.", which the "Nicholas Van" row
+      does not match; legislators records "Van Taylor". TX-3; first House term
+      2019-01-03.
+  - alias: "CRUZ, RAFAEL EDWARD (TED)"
+    chamber: senate
+    state: TX
+    valid_from: "2013-01-03"
+    bioguide_id: C001098
+    note: >-
+      Senate eFD prints "CRUZ, RAFAEL EDWARD (TED)"; legislators records "Ted
+      Cruz". TX Senate service from 2013-01-03.
+  - alias: "Cassidy, William"
+    chamber: senate
+    state: LA
+    valid_from: "2015-01-06"
+    bioguide_id: C001075
+    note: >-
+      Senate eFD prints "Cassidy, William"; legislators records "Bill
+      Cassidy". Senate only: one of the two House "Cassidy, William M."
+      filings falls after that House term. LA Senate service from 2015-01-06.
+  - alias: "Cruz, Rafael E"
+    chamber: senate
+    state: TX
+    valid_from: "2013-01-03"
+    bioguide_id: C001098
+    note: >-
+      Senate eFD prints "Cruz, Rafael E"; legislators records "Ted Cruz". TX
+      Senate service from 2013-01-03.
+  - alias: "Duckworth, Ladda Tammy"
+    chamber: senate
+    state: IL
+    valid_from: "2017-01-03"
+    bioguide_id: D000622
+    note: >-
+      Senate eFD prints the formal first name "Ladda Tammy"; legislators
+      records "Tammy Duckworth". IL Senate service from 2017-01-03.
+  - alias: "Fischer, Debra S"
+    chamber: senate
+    state: NE
+    valid_from: "2013-01-03"
+    bioguide_id: F000463
+    note: >-
+      Senate eFD prints "Fischer, Debra S"; legislators records "Deb Fischer".
+      NE Senate service from 2013-01-03.
+  - alias: "Hagerty, IV, William F"
+    chamber: senate
+    state: TN
+    valid_from: "2021-01-03"
+    bioguide_id: H000601
+    note: >-
+      Senate eFD prints "Hagerty, IV, William F"; legislators records "Bill
+      Francis Hagerty". TN Senate service from 2021-01-03.
+  - alias: "Manchin, III, Joseph"
+    chamber: senate
+    state: WV
+    valid_from: "2010-11-15"
+    bioguide_id: M001183
+    note: >-
+      Senate eFD prints "Manchin, III, Joseph"; legislators records "Joe
+      Manchin, III". WV Senate service from 2010-11-15.
+  - alias: "Rosen, Jacklyn S"
+    chamber: senate
+    state: NV
+    valid_from: "2019-01-03"
+    bioguide_id: R000608
+    note: >-
+      Senate eFD prints "Rosen, Jacklyn S"; legislators records "Jacky
+      Rosen". Senate only; NV Senate service from 2019-01-03.
+  - alias: "Sheehy, Timothy P"
+    chamber: senate
+    state: MT
+    valid_from: "2025-01-03"
+    bioguide_id: S001232
+    note: >-
+      Senate eFD prints "Sheehy, Timothy P"; legislators records "Tim Patrick
+      Sheehy". MT Senate service from 2025-01-03.
+  - alias: "Sullivan, Daniel S"
+    chamber: senate
+    state: AK
+    valid_from: "2015-01-06"
+    bioguide_id: S001198
+    note: >-
+      Senate eFD prints "Sullivan, Daniel S"; legislators records "Dan
+      Sullivan". AK Senate service from 2015-01-06.
+  - alias: "Tillis, Thomas R"
+    chamber: senate
+    state: NC
+    valid_from: "2015-01-06"
+    bioguide_id: T000476
+    note: >-
+      Senate eFD prints "Tillis, Thomas R"; legislators records "Thom
+      Tillis". NC Senate service from 2015-01-06.
+  - alias: "Udall, Thomas"
+    chamber: senate
+    state: NM
+    valid_from: "2009-01-06"
+    bioguide_id: U000039
+    note: >-
+      Senate eFD prints "Udall, Thomas"; legislators records "Tom S. Udall".
+      NM Senate service from 2009-01-06.
+  - alias: "Vance, JD"
+    chamber: senate
+    state: OH
+    valid_from: "2023-01-03"
+    bioguide_id: V000137
+    note: >-
+      Senate eFD prints "Vance, JD"; legislators records first name "James
+      David" and nickname "J.D.", which normalize apart from "JD". OH Senate
+      service from 2023-01-03.
+  - alias: "WYDEN, RONALD L"
+    chamber: senate
+    state: OR
+    valid_from: "1996-02-05"
+    bioguide_id: W000779
+    note: >-
+      Senate eFD prints "WYDEN, RONALD L"; legislators records "Ron Wyden".
+      OR Senate service from 1996-02-05.

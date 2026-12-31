@@ -96,10 +96,12 @@ Carried open from the M2-5 merge. Full mechanism analysis was recorded in
   `docs/design/TICKER-MAPPING-13F-COVERAGE.md`; the owner's 50-row spot check
   re-derives from `ticker_mapping_13f.sample.json`. Class-grain holders per
   ticker live in `agg_ticker_holders`.
-- **Residual Senate name variants:** ~5.7% of senate rows are name-variant
-  filings (`Hagerty, IV, William F`, …) the packaged `aliases.yaml` does not
-  cover. Counted and published in `unresolved_names`, never dropped — a
-  data-quality follow-up, not a blocker.
+- **Residual filer-name variants:** a filer name that neither matches a
+  member automatically nor has a reviewed `aliases.yaml` entry stays unlinked,
+  counted and published in `unresolved_names`, never dropped. Left out until
+  identity is established: `Reisdorf, Richard B.`, `Henriquez, Ada Norah`,
+  `Hinson Arenholz, Ashley`, `Marshall, Roger W.` (House), House
+  `Cassidy, William M.` and `Ricketts, John P`.
 - **B46 — 58 one-token Senate exchange cells keep an ambiguous leg.** The
   two-leg fix (PR #152,
   [decision record](architecture/decisions/senate-exchange-ticker.md)) splits a
