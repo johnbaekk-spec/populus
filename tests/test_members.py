@@ -539,6 +539,37 @@ def test_alias_versioned_stale_district_correction(initialized_db, make_member, 
     assert resolver.resolve("McCormick, Richard Dean Dr", "house", "2026-04-07", state="GA", district="8").bioguide_id is None
 
 
+def test_packaged_mcbath_alias_relinks_an_ingested_filing(
+    initialized_db, make_member, make_alias, make_filing
+):
+    # House 20035402 prints a formal first name and the pre-2025 district GA07.
+    make_member(
+        initialized_db,
+        "M001208",
+        first="Lucy",
+        last="McBath",
+        state="GA",
+        district="6",
+        terms=[{"type": "rep", "start": "2025-01-03", "end": "2027-01-03", "state": "GA", "district": 6}],
+    )
+    filing_id = make_filing(
+        initialized_db, filer_name_raw="McBath, Lucia Kay Ms", filed_date="2026-12-22"
+    )
+    linked = lambda: initialized_db.execute(
+        "SELECT bioguide_id FROM filings WHERE filing_id = ?", (filing_id,)
+    ).fetchone()[0]
+    hints = {filing_id: ("GA", "7")}
+
+    apply_member_join(initialized_db, house_hints=hints)
+    assert linked() is None
+    entry = next(
+        e for e in yaml.safe_load(default_aliases_text())["aliases"] if e["bioguide_id"] == "M001208"
+    )
+    make_alias(initialized_db, **entry)
+    apply_member_join(initialized_db, house_hints=hints)
+    assert linked() == "M001208"
+
+
 # --- hint builders (R4) -------------------------------------------------------
 
 
