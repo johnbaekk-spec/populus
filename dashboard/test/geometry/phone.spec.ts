@@ -243,6 +243,12 @@ for (const view of VIEWS) {
         expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches), "a phone context is a coarse pointer").toBe(true);
         await settle(page);
         const audit = await page.evaluate(phoneAuditInPage, ARG);
+        /* DV28: every Popular band link, query string included, is a page the server answers */
+        if (view.id === "home") {
+          for (const href of await page.locator("#home-popular a[href]").evaluateAll((as) => as.map((a) => a.getAttribute("href")!))) {
+            expect((await page.request.get(href)).status(), `Popular link ${href}`).toBe(200);
+          }
+        }
         /* R40's accessibility read runs on the first card table a reader can
            SEE (launch gate: on /signals/ and the ticker's 13F tab the first
            table in source order sits in a hidden panel, whose rows are rightly

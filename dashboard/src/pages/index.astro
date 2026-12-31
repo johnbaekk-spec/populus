@@ -1,11 +1,12 @@
 ---
-// Home A, "Signals first" (launch M2; owner decision D1; R14–R17, LD14–LD17):
+// Home A (launch M2; owner decision D1; R14–R17, LD14–LD17):
 // the hero — the claim, a launcher into the ONE masthead search, and "Try"
-// chips ranked from the build — beside the four-figure ledger; then "What
-// stands out" (the triage's three lead cards, each opening its row on
-// /signals/), "Latest from Congress" and "Notable managers" side by side, and
-// the trust strip. The Modules grid is gone, and there is no sign-up band
-// (D2). Every figure and name is computed from the build here and rendered by
+// chips ranked from the build — beside the four-figure ledger; then the
+// Popular band (editorial IDs, names from the build; DV28 revises D1's
+// "Signals first"), "What stands out" (the triage's three lead cards, each
+// opening its row on /signals/), "Latest from Congress" and "Notable
+// managers" side by side, and the trust strip. The Modules grid is gone, and
+// there is no sign-up band (D2). Every figure and name is computed from the build here and rendered by
 // lib/ui/home.ts; the philosophy stays one link away at
 // /methodology/#principles.
 import Base from "../layouts/Base.astro";
@@ -27,6 +28,7 @@ import {
   movesTileHtml,
   homeTrustHtml,
   homeSectionsHtml,
+  homePopularHtml,
 } from "../lib/ui/index.ts";
 import { filerHref } from "../lib/holdings";
 
@@ -69,10 +71,12 @@ const figures = homeFigures({
 
 const heroCopy = homeHeroCopyHtml(chips);
 const ledger = homeLedgerHtml(figures);
+const filerLink = (cik: string): string => filerHref(cik, filerTier(build, cik));
 const sections = homeSectionsHtml({
+  popular: homePopularHtml(build.members, inst, closedQuarter, build.generatedAtDate, ctx, filerLink),
   lead: homeLeadHtml(triage, ctx, artifact.retentionDays),
   congress: congressTileHtml(build.txns, ctx),
-  moves: movesTileHtml(moves, period, (cik) => filerHref(cik, filerTier(build, cik)), { filingsThrough, instPresent: inst.present }),
+  moves: movesTileHtml(moves, period, filerLink, { filingsThrough, instPresent: inst.present }),
   trust: homeTrustHtml(build.stats),
 });
 

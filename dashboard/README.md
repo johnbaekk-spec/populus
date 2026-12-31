@@ -213,6 +213,15 @@ DV21 onward were made during the build. The full record is
   reporting the largest value. The mock's five chips are literals (Pelosi,
   NVDA, Berkshire Hathaway, Tuberville, MSFT), which `MOCKUP_LITERALS` keeps
   out.
+- **DV28.** A "Popular" band (2026-12-30, under the owner's delegation of that
+  day) sits between the hero and "What stands out", revising D1's "Signals
+  first"; the Signals cards stay directly below it. Its two groups,
+  "Congress" (some have left office) and "Big funds", come from `HOME_POPULAR`, an editorial list of
+  bioguide IDs and CIKs only: names come from the build, a member needs a
+  filing in the trailing 12 months, a filer needs a named person and a report
+  for the newest closed quarter, and the band shows no figure. "Big funds" is
+  the spec's group label; DV7 still governs counts. DV24 still governs Try,
+  which is unchanged.
 
 **Every page**
 
