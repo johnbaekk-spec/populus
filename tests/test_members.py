@@ -1194,3 +1194,123 @@ def test_a_2015_filing_does_not_resolve_through_a_modern_only_alias(
         resolver.resolve("Member, Modern", "house", "2020-03-02").bioguide_id
         == "M000001"
     )
+
+
+# --- formal-name aliases (2026-12-30) ----------------------------------------
+
+# (alias as printed, chamber, state, district, a real filing date, bioguide,
+#  recorded name parts, the term covering that date, the day before the
+#  member's first service in that chamber). Terms and dates from the release
+#  20261230.1 members table and filings.
+_FORMAL_NAME_ALIASES = [
+    ("Axne, Cindy", "house", "IA", "3", "2021-10-08", "A000378",
+     {"first": "Cynthia", "last": "Axne"}, ("2021-01-03", "2023-01-03"), "2019-01-02"),
+    ("Buck, Kenneth R.", "house", "CO", "4", "2016-12-20", "B001297",
+     {"first": "Ken", "last": "Buck"}, ("2015-01-06", "2017-01-03"), "2015-01-05"),
+    ("Cawthorn, David Madison", "house", "NC", "11", "2021-10-17", "C001104",
+     {"first": "Madison", "last": "Cawthorn"}, ("2021-01-03", "2023-01-03"), "2021-01-02"),
+    ("Costa, James M.", "house", "CA", "16", "2022-03-30", "C001059",
+     {"first": "Jim", "last": "Costa"}, ("2021-01-03", "2023-01-03"), "2005-01-03"),
+    ("Craig, Angela Dawn", "house", "MN", "2", "2019-07-12", "C001119",
+     {"first": "Angie", "last": "Craig"}, ("2019-01-03", "2021-01-03"), "2019-01-02"),
+    ("Graves, John Thomas Jr.", "house", "GA", "14", "2016-03-15", "G000560",
+     {"first": "Tom", "last": "Graves"}, ("2015-01-06", "2017-01-03"), "2010-06-07"),
+    ("McEachin, Aston Donald", "house", "VA", "4", "2021-11-23", "M001200",
+     {"first": "A.", "middle": "Donald", "last": "McEachin"},
+     ("2021-01-03", "2022-11-28"), "2017-01-02"),
+    ("Moore, Felix Barry", "house", "AL", "2", "2021-07-02", "M001212",
+     {"first": "Barry", "last": "Moore"}, ("2021-01-03", "2023-01-03"), "2021-01-02"),
+    ("Murphy, Greg Francis", "house", "NC", "3", "2019-11-03", "M001210",
+     {"first": "Gregory", "middle": "Francis", "last": "Murphy"},
+     ("2019-09-17", "2021-01-03"), "2019-09-16"),
+    ("Stauber, Peter Allen", "house", "MN", "8", "2025-11-21", "S001212",
+     {"first": "Pete", "last": "Stauber"}, ("2025-01-03", "2027-01-03"), "2019-01-02"),
+    ("Takai, Kyle Mark", "house", "HI", "1", "2016-01-29", "T000473",
+     {"first": "Mark", "last": "Takai"}, ("2015-01-06", "2016-07-20"), "2015-01-05"),
+    ("Taylor, Nicholas V.", "house", "TX", "3", "2022-01-14", "T000479",
+     {"first": "Van", "last": "Taylor"}, ("2021-01-03", "2023-01-03"), "2019-01-02"),
+    ("CRUZ, RAFAEL EDWARD (TED)", "senate", "TX", None, "2013-02-25", "C001098",
+     {"first": "Ted", "last": "Cruz"}, ("2013-01-03", "2019-01-03"), "2013-01-02"),
+    ("Cassidy, William", "senate", "LA", None, "2015-08-20", "C001075",
+     {"first": "Bill", "last": "Cassidy"}, ("2015-01-06", "2021-01-03"), "2015-01-05"),
+    ("Cruz, Rafael E", "senate", "TX", None, "2014-02-27", "C001098",
+     {"first": "Ted", "last": "Cruz"}, ("2013-01-03", "2019-01-03"), "2013-01-02"),
+    ("Duckworth, Ladda Tammy", "senate", "IL", None, "2018-08-07", "D000622",
+     {"first": "Tammy", "last": "Duckworth"}, ("2017-01-03", "2023-01-03"), "2017-01-02"),
+    ("Fischer, Debra S", "senate", "NE", None, "2022-07-20", "F000463",
+     {"first": "Deb", "last": "Fischer"}, ("2019-01-03", "2025-01-03"), "2013-01-02"),
+    ("Hagerty, IV, William F", "senate", "TN", None, "2021-02-19", "H000601",
+     {"first": "Bill", "middle": "Francis", "last": "Hagerty"},
+     ("2021-01-03", "2027-01-03"), "2021-01-02"),
+    ("Manchin, III, Joseph", "senate", "WV", None, "2015-05-27", "M001183",
+     {"first": "Joe", "last": "Manchin"}, ("2013-01-03", "2019-01-03"), "2010-11-14"),
+    ("Rosen, Jacklyn S", "senate", "NV", None, "2019-05-09", "R000608",
+     {"first": "Jacky", "last": "Rosen"}, ("2019-01-03", "2025-01-03"), "2019-01-02"),
+    ("Sheehy, Timothy P", "senate", "MT", None, "2026-08-13", "S001232",
+     {"first": "Tim", "middle": "Patrick", "last": "Sheehy"},
+     ("2025-01-03", "2031-01-03"), "2025-01-02"),
+    ("Sullivan, Daniel S", "senate", "AK", None, "2016-08-03", "S001198",
+     {"first": "Dan", "last": "Sullivan"}, ("2015-01-06", "2021-01-03"), "2015-01-05"),
+    ("Tillis, Thomas R", "senate", "NC", None, "2015-02-26", "T000476",
+     {"first": "Thom", "last": "Tillis"}, ("2015-01-06", "2021-01-03"), "2015-01-05"),
+    ("Udall, Thomas", "senate", "NM", None, "2019-01-10", "U000039",
+     {"first": "Tom", "middle": "S.", "last": "Udall"},
+     ("2015-01-06", "2021-01-03"), "2009-01-05"),
+    ("Vance, JD", "senate", "OH", None, "2023-09-29", "V000137",
+     {"first": "James David", "nickname": "J.D.", "last": "Vance"},
+     ("2023-01-03", "2025-01-09"), "2023-01-02"),
+    ("WYDEN, RONALD L", "senate", "OR", None, "2013-06-05", "W000779",
+     {"first": "Ron", "last": "Wyden"}, ("2011-01-05", "2017-01-03"), "1996-02-04"),
+]
+
+
+@pytest.mark.parametrize(
+    "alias,chamber,state,district,filed,bioguide,name,term,before",
+    _FORMAL_NAME_ALIASES,
+    ids=[row[0] for row in _FORMAL_NAME_ALIASES],
+)
+def test_packaged_formal_name_alias_resolves_on_its_filing_date(
+    initialized_db, make_member, alias, chamber, state, district, filed, bioguide,
+    name, term, before,
+):
+    """The packaged alias links a real filing to its member, with the filing's
+    state and district, and never before the member served in that chamber."""
+    entries = yaml.safe_load(default_aliases_text())["aliases"]
+    for other in {e["bioguide_id"] for e in entries} - {bioguide}:
+        make_member(initialized_db, other, terms=[])  # FK targets only: no term
+    covering = {"type": "rep" if chamber == "house" else "sen", "start": term[0],
+                "end": term[1], "state": state}
+    if district is not None:
+        covering["district"] = int(district)
+    make_member(initialized_db, bioguide, **name, chamber=chamber, state=state,
+                district=district, terms=[covering])
+    load_aliases(initialized_db)
+    resolver = build_resolver(initialized_db)
+
+    hit = resolver.resolve(alias, chamber, filed, state=state, district=district)
+    assert (hit.bioguide_id, hit.outcome) == (bioguide, "alias")
+    early = resolver.resolve(alias, chamber, before, state=state, district=district)
+    assert early.bioguide_id is None
+
+
+@pytest.mark.parametrize(
+    "alias,bioguide,state,district,filed,seat",
+    [
+        ("Costa, James M.", "C001059", "CA", "16", "2012-06-01", 20),
+        ("Costa, James M.", "C001059", "CA", "16", "2023-06-01", 21),
+        ("Moore, Felix Barry", "M001212", "AL", "2", "2025-06-01", 1),
+        ("Graves, John Thomas Jr.", "G000560", "GA", "14", "2012-06-01", 9),
+    ],
+)
+def test_packaged_alias_district_applies_only_in_its_era(
+    initialized_db, make_member, make_alias, alias, bioguide, state, district, filed, seat
+):
+    """Redistricted members: the alias never asserts a seat not held on the date."""
+    year = int(filed[:4])
+    make_member(initialized_db, bioguide, first="Recorded", last="Name", state=state,
+                district=str(seat), terms=[{"type": "rep", "start": f"{year}-01-03",
+                "end": f"{year + 1}-01-03", "state": state, "district": seat}])
+    entry = next(e for e in yaml.safe_load(default_aliases_text())["aliases"] if e["alias"] == alias)
+    make_alias(initialized_db, **entry)
+    hit = build_resolver(initialized_db).resolve(alias, "house", filed, state=state, district=district)
+    assert hit.bioguide_id is None
