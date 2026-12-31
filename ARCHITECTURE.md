@@ -481,8 +481,8 @@ CREATE TABLE member_aliases (               -- every fuzzy-match decision is a r
 CREATE UNIQUE INDEX alias_no_overlap
   ON member_aliases (alias, chamber, state, district, valid_from);
 -- resolution (§9.7): an alias row applies only if the filing's filed_date falls in
--- [valid_from, valid_to) AND the member has a term overlapping that date; overlapping
--- candidate rows for one (alias, date) are a defect caught by a CI invariant test.
+-- [valid_from, valid_to) AND the member holds a term on that date (else one ended <=150 days
+-- before it); overlapping candidate rows for one (alias, date) are a CI-tested defect.
 
 CREATE TABLE filings (
   filing_id     TEXT PRIMARY KEY,           -- 'house:<DocID>' | 'senate:<uuid>' | 'kadoa:<id>'
@@ -585,7 +585,7 @@ Amendment semantics differ by chamber and are **not yet verified against real am
 
 ### 9.7 Member join
 
-Normalize filer name (case, punctuation, suffixes, nicknames via the source's alternate names) → match against `members` constrained by chamber + state (+ district for House) + term overlap with `filed_date`. Exactly one candidate → join. Zero or many → `bioguide_id=NULL`, counted in join-coverage, resolved only by adding a `member_aliases` row in version control. Unjoined rows appear in every feed under the raw filer name — never dropped. Gate: ≥98% of transactions joined.
+Normalize filer name (case, punctuation, suffixes, nicknames via the source's alternate names) → match against `members` constrained by chamber + state (+ district for House) + a term containing `filed_date`; only if that finds nobody, the same match against former members whose latest term in that chamber ended at most 150 days before `filed_date` (state and district tested against that term; outcome `former_member`), since reports of trades made in office arrive after the term ends. Exactly one candidate → join. Zero or many → `bioguide_id=NULL`, counted in join-coverage, resolved only by adding a `member_aliases` row in version control. Unjoined rows appear in every feed under the raw filer name — never dropped. Gate: ≥98% of transactions joined.
 
 ### 9.8 Structural caveat (`data_note`)
 
