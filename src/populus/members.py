@@ -9,9 +9,13 @@ commit), and runs the post-hoc member-join pass over ``filings`` +
 Join rule (§9.7): the filer name is normalized (case, punctuation,
 honorifics, suffixes, ``Last, First`` reordering) and matched against
 member name variants — first/last, first/middle/last, nickname, official
-full, and dated ``other_names`` — constrained by chamber, term overlap
-with ``filed_date`` (per-term ``type``, never the denormalized
-``members.chamber``), and state/district where hints exist. Every
+full, and dated ``other_names`` — constrained by chamber, a term containing
+``filed_date`` (per-term ``type``, never the denormalized
+``members.chamber``), and state/district where hints exist. Only when
+that finds nobody, a second pass applies the same matching to former
+members: no term of the chamber contains ``filed_date``, and the latest
+one ended at most ``FORMER_MEMBER_WINDOW_DAYS`` before it (state and
+district are tested against that term; outcome ``former_member``). Every
 ``other_names`` variant applies only inside its own source-declared
 ``start``/``end`` validity window (missing bound = unbounded; both bounds
 inclusive — G14, no identity time travel). Exactly one candidate ⇒ join;
@@ -36,6 +40,10 @@ from pathlib import Path
 import yaml
 
 from populus.parse.xml import parse_untrusted_xml
+
+# Days after a term's end in which a filing still links to that former
+# member (§9.7): reports of trades made in office keep arriving after it.
+FORMER_MEMBER_WINDOW_DAYS = 150
 
 # Tokens dropped during filer-name normalization. Honorifics and professional
 # / generational suffixes appear in index names ("Dunn, Neal Patrick MD,
@@ -293,7 +301,7 @@ def alias_overlap_errors(conn: sqlite3.Connection) -> list[str]:
 @dataclass(frozen=True)
 class Resolution:
     bioguide_id: str | None
-    outcome: str  # 'alias' | 'matched' | 'unmatched' | 'ambiguous' | 'alias_conflict'
+    outcome: str  # 'alias' | 'matched' | 'former_member' | 'unmatched' | 'ambiguous' | 'alias_conflict'
 
 
 @dataclass(frozen=True)
@@ -344,16 +352,43 @@ class MemberResolver:
         filed_date: str,
         state: str | None = None,
         district: str | None = None,
+        former: bool = False,
     ) -> bool:
         want_type = "rep" if chamber == "house" else "sen"
-        for term in self._terms.get(bioguide_id, ()):
-            if term.get("type") != want_type:
-                continue
-            start, end = term.get("start"), term.get("end")
-            if start is not None and filed_date < start:
-                continue
-            if end is not None and filed_date > end:
-                continue
+        terms = [t for t in self._terms.get(bioguide_id, ()) if t.get("type") == want_type]
+        if former:
+            # Nobody serving in the chamber is a former member; only the
+            # latest ended term counts, so an older district cannot rescue it.
+            if self._member_has_term(bioguide_id, chamber, filed_date):
+                return False
+            try:
+                filed = date.fromisoformat(filed_date)
+            except ValueError:
+                return False
+            ended = []
+            for t in terms:
+                start, end = t.get("start"), t.get("end")
+                if start is not None and start >= filed_date:
+                    continue  # not yet serving: its end says nothing
+                try:
+                    end_date = date.fromisoformat(end)
+                except (TypeError, ValueError):
+                    return False  # a started term's malformed end hides which term is latest
+                if end_date < filed:
+                    ended.append((end_date, t))
+            if not ended:
+                return False
+            end_date, latest = max(ended, key=lambda pair: pair[0])
+            if (filed - end_date).days > FORMER_MEMBER_WINDOW_DAYS:
+                return False
+            terms = [latest]
+        for term in terms:
+            if not former:
+                start, end = term.get("start"), term.get("end")
+                if start is not None and filed_date < start:
+                    continue
+                if end is not None and filed_date > end:
+                    continue
             if state is not None and term.get("state") != state:
                 continue
             if district is not None and chamber == "house":
@@ -370,13 +405,14 @@ class MemberResolver:
         filed_date: str,
         state: str | None,
         district: str | None,
+        former: bool,
     ) -> set[str]:
         found: set[str] = set()
         for variant in variants:
             if not _variant_windows_ok(variant, filed_date):
                 continue
             if self._member_has_term(
-                variant.bioguide_id, chamber, filed_date, state, district
+                variant.bioguide_id, chamber, filed_date, state, district, former
             ):
                 found.add(variant.bioguide_id)
         return found
@@ -391,7 +427,23 @@ class MemberResolver:
         district: str | None = None,
     ) -> Resolution:
         normalized = normalize_filer_name(name_raw)
+        found = self._resolve_pass(normalized, chamber, filed_date, state, district, False)
+        if found.outcome != "unmatched":
+            return found  # an in-term link, ambiguity or conflict never falls through
+        found = self._resolve_pass(normalized, chamber, filed_date, state, district, True)
+        if found.bioguide_id is not None:
+            return Resolution(found.bioguide_id, "former_member")
+        return found
 
+    def _resolve_pass(
+        self,
+        normalized: str,
+        chamber: str,
+        filed_date: str,
+        state: str | None,
+        district: str | None,
+        former: bool,
+    ) -> Resolution:
         # Alias precedence: an applicable alias row is a reviewed decision.
         # Aliases DO NOT bypass the hard state/district constraints:
         # whenever the filing supplies a state or district hint, an
@@ -410,7 +462,15 @@ class MemberResolver:
             and (row.valid_to is None or filed_date < row.valid_to)
             and (state is None or row.state == state)
             and (district is None or row.district == district)
-            and self._member_has_term(row.bioguide_id, chamber, filed_date)
+            and self._member_has_term(
+                row.bioguide_id,
+                chamber,
+                filed_date,
+                # former pass only: the hints must also fit the latest ended term (R2)
+                state if former else None,
+                district if former else None,
+                former,
+            )
         ]
         if applicable:
             targets = {row.bioguide_id for row in applicable}
@@ -429,7 +489,9 @@ class MemberResolver:
         # member). Verified-stale source hints are corrected at the
         # hint-construction boundary (see kadoa_hints_from_trades) or through
         # a reviewed alias, never here.
-        candidates = self._auto_candidates(normalized, chamber, filed_date, state, district)
+        candidates = self._auto_candidates(
+            normalized, chamber, filed_date, state, district, former
+        )
 
         if len(candidates) == 1:
             return Resolution(next(iter(candidates)), "matched")
@@ -444,9 +506,10 @@ class MemberResolver:
         filed_date: str,
         state: str | None,
         district: str | None,
+        former: bool,
     ) -> set[str]:
         candidates = self._candidates(
-            self._full_index.get(normalized, ()), chamber, filed_date, state, district
+            self._full_index.get(normalized, ()), chamber, filed_date, state, district, former
         )
         if candidates:
             return candidates
@@ -461,7 +524,7 @@ class MemberResolver:
         variants: list[_Variant] = []
         for key in keys:
             variants.extend(self._key_index.get(key, ()))
-        return self._candidates(variants, chamber, filed_date, state, district)
+        return self._candidates(variants, chamber, filed_date, state, district, former)
 
 
 def _compose(*parts: str | None) -> str | None:
