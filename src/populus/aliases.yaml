@@ -226,6 +226,19 @@ aliases:
       wildcards the district constraint. Pre-2025 GA-6 filings resolve
       automatically (StateDst GA06 == the then-current GA-6 term). Verified
       bioguide M001218.
+  - alias: "McBath, Lucia Kay Ms"
+    chamber: house
+    state: GA
+    district: "7"
+    valid_from: "2025-01-03"
+    bioguide_id: M001208
+    note: >-
+      House index prints "McBath, Lucia Kay Ms"; legislators records "Lucy
+      McBath" with no "Lucia" variant. Same stale Clerk StateDst class as
+      McCormick above: the index prints GA07 (DocID 20035402, filed
+      2026-12-22) while legislators M001208 holds GA-7 2023-25 then GA-6
+      2025-27. Scoped to the EXACT stale source district ("7") and window
+      (valid_from 2025-01-03, when GA-6 began).
   - alias: "Collins, Michael A. Jr"
     chamber: house
     state: GA
