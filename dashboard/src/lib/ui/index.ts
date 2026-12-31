@@ -156,6 +156,8 @@ export {
   homeLeadHtml,
   homeTrustHtml,
   homeSectionsHtml,
+  HOME_POPULAR,
+  homePopularHtml,
 } from "./home.ts";
 
 /* `RANKING_FOOTNOTES` moved to `congress-columns.ts`, which is where

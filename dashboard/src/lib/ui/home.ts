@@ -16,7 +16,11 @@
    renderer), "Latest from Congress" and "Notable managers" side by side, and
    the trust strip. The Modules grid, its card renderer and the Signals tile
    are gone (R14). Every figure is computed from build inputs by
-   `homeFigures`; nothing here is a literal number or name (R3). */
+   `homeFigures`; nothing here is a literal number or name (R3).
+
+   Popular band (2026-12-30, DV28): between the hero and "What stands out",
+   two groups of name links from an editorial list of IDs (`HOME_POPULAR`);
+   names come from the build, never from this file. */
 
 import {
   type TxnRow,
@@ -41,7 +45,7 @@ import {
   tableFootReasonHtml,
   kindWordHtml,
 } from "../format.ts";
-import { affTextOf, searchStarters, type SearchIndex } from "../derive.ts";
+import { affTextOf, congressRangeBounds, searchStarters, windowMembership, type MemberEntity, type SearchIndex } from "../derive.ts";
 import type { InstData } from "../inst.ts";
 import { signedUsd, type NotableMove } from "../notable-moves.ts";
 import type { TriageResult } from "../signal-triage.ts";
@@ -571,11 +575,63 @@ export function homeTrustHtml(stats: Record<string, any>): string {
   );
 }
 
+/* ---------- the Popular band (DV28) ---------- */
+
+/** The editorial pick, IDs only, in display order: bioguide IDs and
+    zero-padded CIKs (the registry's key form). Names come from the build. */
+export const HOME_POPULAR = {
+  members: ["P000197", "T000278", "F000479", "K000389", "M001157", "M001190", "G000583", "M001243"],
+  funds: ["0001067983", "0001336528", "0001350694", "0001536411", "0001656456", "0000921669", "0001029160", "0001040273"],
+} as const;
+
+/** Two groups of name links, no figures. A member shows only with a filing in
+    the trailing 12 months; a fund only with a named person and a report for
+    `closedQuarter`. An empty group is dropped; an empty band is "". */
+export function homePopularHtml(
+  members: readonly MemberEntity[],
+  inst: InstData,
+  closedQuarter: string | null,
+  generatedAtDate: string,
+  ctx: RenderCtx,
+  filerHref: (cik: string) => string,
+): string {
+  const w = congressRangeBounds("12m", generatedAtDate);
+  // paper rows have no trade date or flags: adapted as feed-client's matchPaper does
+  const recent = (r: { filed: string }) => windowMembership({ traded: null, filed: r.filed, flags: [] }, w, "filed") === "in";
+  const memberChips = HOME_POPULAR.members.flatMap((b) => {
+    const m = members.find((x) => x.bioguide === b);
+    if (!m || !(m.txns.some(recent) || m.paper.some(recent))) return [];
+    return [`<a class="home-chip" data-kind="member" href="${memberHrefFor(b, ctx)}">${esc(m.name)} <span class="aff ${partyClass(m.party)}">${esc(affTextOf(m))}</span></a>`];
+  });
+  const fundChips = !inst.present || closedQuarter === null ? [] : HOME_POPULAR.funds.flatMap((cik) => {
+    const t = inst.typingByCik.get(cik);
+    if (!t?.person || !inst.concentrationByCik.get(cik)?.some((r) => r.period_of_report === closedQuarter)) return [];
+    return [`<a class="home-chip" data-kind="filer" href="${esc(filerHref(cik))}">${esc(`${t.person} · ${t.display_name}`)}</a>`];
+  });
+  const group = (label: string, chips: string[]): string =>
+    chips.length === 0
+      ? ""
+      : `<div class="home-try-strip" data-scroll-region="${label} · swipe for more"><div class="home-try" role="group" aria-label="${label}">` +
+        `<span class="home-try-k" aria-hidden="true">${label}</span>${chips.join("")}</div></div>`;
+  const groups = group("Congress", memberChips) + group("Big funds", fundChips);
+  if (groups === "") return "";
+  const tip = note(
+    "An editorial pick of widely followed names, not a ranking or recommendation.",
+    { scope: "home-popular" },
+    "about",
+    { trigger: "mark", name: "About this list" },
+  );
+  return (
+    `<section class="home-popular" id="home-popular" aria-labelledby="home-popular-h">` +
+    `<div class="panel-head"><h2 class="section-h" id="home-popular-h">Popular</h2>${tip}</div>${groups}</section>`
+  );
+}
+
 /* ---------- the page body under the hero (R14 order) ---------- */
 
-/** Everything under the hero, in R14's order: "What stands out", then
-    "Latest from Congress" and "Notable managers" side by side, then the trust
-    strip. No sign-up band (D2). */
-export function homeSectionsHtml(parts: { lead: string; congress: string; moves: string; trust: string }): string {
-  return parts.lead + `<div class="home-pair">${parts.congress}${parts.moves}</div>` + parts.trust;
+/** Everything under the hero: the Popular band (DV28; revises D1's "Signals
+    first"), "What stands out", then "Latest from Congress" and "Notable
+    managers" side by side, then the trust strip. No sign-up band (D2). */
+export function homeSectionsHtml(parts: { popular?: string; lead: string; congress: string; moves: string; trust: string }): string {
+  return (parts.popular ?? "") + parts.lead + `<div class="home-pair">${parts.congress}${parts.moves}</div>` + parts.trust;
 }

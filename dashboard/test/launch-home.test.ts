@@ -36,6 +36,8 @@ import {
   homeLedgerHtml,
   homeSectionsHtml,
   homeTrustHtml,
+  homePopularHtml,
+  HOME_POPULAR,
   homeTryChips,
   homeTryChipsHtml,
   largestNotableFiler,
@@ -44,7 +46,7 @@ import {
   type HomeFigureInputs,
 } from "../src/lib/ui/home.ts";
 import { COMMITTEE_CAVEAT, leadCardBodyHtml, triageRowId } from "../src/lib/ui/signals.ts";
-import { buildSearchIndex, groupEntities, type SearchIndex } from "../src/lib/derive.ts";
+import { buildSearchIndex, groupEntities, type MemberEntity, type SearchIndex } from "../src/lib/derive.ts";
 import { launchSearch, renderPreQuery } from "../src/scripts/search-client.ts";
 import { scanBannedWording } from "../src/lib/activity.ts";
 import { BANNED_PATTERNS } from "./lib/banned-scan.ts";
@@ -115,12 +117,42 @@ function inputs(over: Partial<HomeFigureInputs> = {}): HomeFigureInputs {
   };
 }
 
+/* ---- the Popular band's fixture build: every editorial ID joins, each with
+   a filing inside the 12-month window ending 2026-10-28 (start 2025-10-29) */
+const POP_DATE = "2026-10-28";
+function popMember(bioguide: string, i: number, over: Partial<MemberEntity> = {}): MemberEntity {
+  return {
+    bioguide, name: `Pop Member ${i}`, party: i % 2 ? "R" : "D", state: "CA", district: i === 0 ? "11" : null, chamber: i === 0 ? "house" : "senate",
+    servingSince: null, filingCount: 1, txns: [txn({ bioguide, filed: "2026-09-01" })], paper: [], ...over,
+  };
+}
+function popMembers(): MemberEntity[] {
+  return HOME_POPULAR.members.map((b, i) => popMember(b, i));
+}
+function popInst(over: { typing?: (cik: string, i: number) => Record<string, unknown> | null; periods?: (cik: string, i: number) => string[] } = {}): InstData {
+  const typing = new Map<string, unknown>();
+  const conc = new Map<string, unknown[]>();
+  HOME_POPULAR.funds.forEach((cik, i) => {
+    const t = over.typing ? over.typing(cik, i) : {};
+    if (t) typing.set(cik, { cik, display_name: `Pop Fund ${i}`, person: `Pop Person ${i}`, manager_type: "hedge_fund", notable: true, ...t });
+    conc.set(cik, (over.periods ? over.periods(cik, i) : ["2026-03-31"]).map((p) => ({ cik, period_of_report: p, total_value_usd: 1 })));
+  });
+  return { present: true, typingByCik: typing, concentrationByCik: conc } as unknown as InstData;
+}
+function popularHtml(members = popMembers(), inst = popInst(), closedQuarter: string | null = "2026-03-31"): string {
+  return homePopularHtml(members, inst, closedQuarter, POP_DATE, {}, (cik) => `/f/${cik}/`);
+}
+function popGroup(html: string, label: string): MiniElement | null {
+  return domOf(html).querySelectorAll(".home-try").find((g) => g.getAttribute("aria-label") === label) ?? null;
+}
+
 function fullHome(): string {
   const g = goldenTriage();
   return (
     homeHeroCopyHtml(homeTryChips(buildSearchIndex([{ bioguide: "A000001", name: "Member A", aff: "R–OK", rows: 3 }], [{ ticker: "WMB", name: "", rows: 3 }], []), { name: "Filer F", href: "/institutional/filers/0000000001/" }, {})) +
     homeLedgerHtml(homeFigures(inputs())) +
     homeSectionsHtml({
+      popular: popularHtml(),
       lead: homeLeadHtml(g.triage, {}, g.retentionDays),
       congress: congressTileHtml(fixtureBuild().txns, {}),
       moves: movesTileHtml(Array.from({ length: 9 }, (_, i) => move(i)), "2026-03-31", (cik) => `/f/${cik}/`, { filingsThrough: "2026-07-31" }),
@@ -131,16 +163,78 @@ function fullHome(): string {
 
 /* ---------------------------------------------------------------- R14 */
 
-test("R14: the body reads What stands out → Latest from Congress │ Notable managers → the trust strip, and the page composes hero copy, ledger, body", () => {
+test("R14, DV28: the body reads Popular → What stands out → Latest from Congress │ Notable managers → the trust strip, and the page composes hero copy, ledger, body", () => {
   const body = domOf(fullHome());
-  const order = body.querySelectorAll("[id]").map((e) => e.getAttribute("id")!).filter((id) => ["home-claim", "home-lead", "home-congress", "home-moves", "home-trust"].includes(id));
-  assert.deepEqual(order, ["home-claim", "home-lead", "home-congress", "home-moves", "home-trust"]);
+  const ids = ["home-claim", "home-popular", "home-lead", "home-congress", "home-moves", "home-trust"];
+  const order = body.querySelectorAll("[id]").map((e) => e.getAttribute("id")!).filter((id) => ids.includes(id));
+  assert.deepEqual(order, ids);
   const pair = body.querySelector(".home-pair")!;
   assert.deepEqual(pair.children.map((c) => c.getAttribute("id")), ["home-congress", "home-moves"], "the two tables sit side by side in one pair");
   // the page: the kicker and the hero copy, then the ledger, then the body
   const at = (s: string): number => PAGE.indexOf(s);
   assert.ok(at("{HOME_KICKER}") > 0 && at("{HOME_KICKER}") < at("set:html={heroCopy}") && at("set:html={heroCopy}") < at("set:html={ledger}") && at("set:html={ledger}") < at("set:html={sections}"), "kicker, hero copy, ledger, body");
-  assert.match(PAGE, /homeSectionsHtml\(\{\s*lead: homeLeadHtml/, "the body goes through the one order function");
+  assert.match(PAGE, /homeSectionsHtml\(\{\s*popular: homePopularHtml\([^\n]*\n\s*lead: homeLeadHtml/, "the body goes through the one order function");
+  assert.equal(homeSectionsHtml({ lead: "L", congress: "C", moves: "M", trust: "T" }), 'L<div class="home-pair">CM</div>T', "no popular part, nothing extra");
+});
+
+/* ---------------------------------------------------------------- DV28: Popular */
+
+test("DV28 R1/R2: two groups from the editorial IDs, in the spec's order, linked through the page's href closures", () => {
+  assert.deepEqual([...HOME_POPULAR.members], ["P000197", "T000278", "F000479", "K000389", "M001157", "M001190", "G000583", "M001243"]);
+  assert.deepEqual([...HOME_POPULAR.funds], ["0001067983", "0001336528", "0001350694", "0001536411", "0001656456", "0000921669", "0001029160", "0001040273"]);
+  const html = popularHtml([...popMembers()].reverse());
+  const sec = domOf(html).querySelector("section.home-popular")!;
+  assert.equal(sec.getAttribute("id"), "home-popular");
+  assert.equal(visibleText(sec.querySelector("h2")!), "Popular");
+  const congress = popGroup(html, "Congress")!;
+  const funds = popGroup(html, "Big funds")!;
+  assert.equal(congress.getAttribute("role"), "group");
+  assert.deepEqual(congress.querySelectorAll("a.home-chip").map((a) => a.getAttribute("href")), HOME_POPULAR.members.map((b) => `/congress/members/${b}/`), "member order follows the list, not the build's order");
+  assert.deepEqual(funds.querySelectorAll("a.home-chip").map((a) => a.getAttribute("href")), HOME_POPULAR.funds.map((c) => `/f/${c}/`));
+  assert.ok(congress.querySelectorAll("a").every((a) => a.getAttribute("data-kind") === "member"));
+  assert.ok(funds.querySelectorAll("a").every((a) => a.getAttribute("data-kind") === "filer"));
+  // a budget-cut member follows its /e/ route
+  assert.match(homePopularHtml(popMembers(), popInst(), "2026-03-31", POP_DATE, { cutMembers: new Set(["P000197"]) }, (c) => c), /href="\/e\/\?k=m:P000197"/);
+});
+
+test("DV28 R3/R5: a member chip shows the name and its affiliation, a fund chip the person and the fund; no figure, one editorial tip", () => {
+  // members fed in reverse, so a chip can only carry its own ID's name by joining on the ID
+  const html = popularHtml([...popMembers()].reverse());
+  const pairs = domOf(html).querySelectorAll("a.home-chip").map((a) => [a.getAttribute("href"), visibleText(a)]);
+  assert.deepEqual(pairs, [
+    ...HOME_POPULAR.members.map((b, i) => [`/congress/members/${b}/`, `Pop Member ${i} ${i % 2 ? "R" : "D"}–CA${i === 0 ? "-11" : ""}`]),
+    ...HOME_POPULAR.funds.map((c, i) => [`/f/${c}/`, `Pop Person ${i} · Pop Fund ${i}`]),
+  ], "all sixteen ID-to-label pairs; the House member carries the district");
+  const text = visibleText(domOf(html)).replace(/Pop (Member|Person|Fund) \d|CA-11/g, "");
+  assert.doesNotMatch(text, /\d/, "no figure in the band");
+  assert.doesNotMatch(html, /portfolio|holdings/i);
+  const tips = domOf(html).querySelectorAll(".note-pop");
+  assert.equal(tips.length, 1);
+  assert.match(tips[0]!.textContent, /editorial pick of widely followed names, not a ranking or recommendation/);
+});
+
+test("DV28 R4: an unjoined ID, a stale member, a fund with no person or no closed-quarter report are left out; empty groups and an empty band render nothing", () => {
+  const hrefs = (html: string, label: string) => popGroup(html, label)?.querySelectorAll("a").map((a) => a.getAttribute("href")) ?? null;
+  // the window's edge: one day before 2025-10-29 is out, the start date is in
+  const members = popMembers().slice(1);
+  members[0] = popMember(HOME_POPULAR.members[1], 1, { txns: [txn({ filed: "2025-10-28" })], paper: [] });
+  members[1] = popMember(HOME_POPULAR.members[2], 2, { txns: [], paper: [paper({ filed: "2025-10-29" })] });
+  const m = hrefs(popularHtml(members), "Congress")!;
+  assert.ok(!m.includes(`/congress/members/${HOME_POPULAR.members[0]}/`), "unjoined");
+  assert.ok(!m.includes(`/congress/members/${HOME_POPULAR.members[1]}/`), "filed a day before the window");
+  assert.ok(m.includes(`/congress/members/${HOME_POPULAR.members[2]}/`), "a paper filing on the start date counts");
+  assert.equal(m.length, 6);
+  const inst = popInst({ typing: (_, i) => (i === 0 ? null : i === 1 ? { person: null } : {}), periods: (_, i) => (i === 2 ? ["2025-12-31"] : ["2026-03-31"]) });
+  const f = hrefs(popularHtml(popMembers(), inst), "Big funds")!;
+  assert.deepEqual(f, HOME_POPULAR.funds.slice(3).map((c) => `/f/${c}/`), "no typing row, a null person, no closed-quarter row: each left out");
+  // one empty group renders only the other
+  const noFunds = popularHtml(popMembers(), popInst(), null);
+  assert.equal(popGroup(noFunds, "Big funds"), null, "a null closed quarter empties the group");
+  assert.ok(popGroup(noFunds, "Congress"));
+  const onlyNullPerson = popularHtml([], popInst({ typing: () => ({ person: null }) }));
+  assert.equal(onlyNullPerson, "", "every fund without a person and no member: no band");
+  assert.equal(popGroup(popularHtml([], popInst()), "Congress"), null);
+  assert.equal(homePopularHtml([], { present: false, reason: "module-absent" } as InstData, null, POP_DATE, {}, (c) => c), "", "nothing joins: nothing renders, nothing throws");
 });
 
 test("R14: six rows per table; the Modules grid, the Signals tile and any sign-up band are gone", () => {

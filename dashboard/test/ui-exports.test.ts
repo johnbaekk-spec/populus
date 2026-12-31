@@ -92,6 +92,9 @@ const VALUE_EXPORTS = [
   "homeLeadHtml",
   "homeTrustHtml",
   "homeSectionsHtml",
+  /* DV28 (2026-12-30): the Popular band's editorial IDs and its renderer. */
+  "HOME_POPULAR",
+  "homePopularHtml",
   "SIGNAL_HITS_PAGE_SIZE",
   "hitRowHtml",
   "hitsRangeText",
@@ -200,16 +203,16 @@ const TYPE_EXPORTS = [
   "MemberSignalsSummary",
 ] as const;
 
-test("ui entry exports exactly the 115 reconciled runtime symbols", async () => {
+test("ui entry exports exactly the 117 reconciled runtime symbols", async () => {
   const ui = await loadUi();
   const actual = Object.keys(ui)
     .filter((k) => k !== "default" && k !== "module.exports")
     .sort();
   assert.deepEqual(actual, [...VALUE_EXPORTS].sort());
-  assert.equal(VALUE_EXPORTS.length, 115, "70 through M1, the twelve M2 exports, the two M3 exports, SIGNALS-CLARITY M2's five in, one out, SIGNALS-CLARITY M3's monthlyFlowPanel, signals-v3 M2's five, signals-v3 M3's one, signals-v4 M2's four in, two out, signals-v4 M3's four in, launch M4a's four in, launch M4b's three in, and launch M2's nine in, two out");
+  assert.equal(VALUE_EXPORTS.length, 117, "70 through M1, the twelve M2 exports, the two M3 exports, SIGNALS-CLARITY M2's five in, one out, SIGNALS-CLARITY M3's monthlyFlowPanel, signals-v3 M2's five, signals-v3 M3's one, signals-v4 M2's four in, two out, signals-v4 M3's four in, launch M4a's four in, launch M4b's three in, launch M2's nine in, two out, and DV28's two in");
 });
 
-test("ui entry exports the 16 reconciled type-only symbols (131 total)", () => {
+test("ui entry exports the 16 reconciled type-only symbols (133 total)", () => {
   const lib = path.resolve(import.meta.dirname, "..", "src", "lib");
   const entry = existsSync(path.join(lib, "ui", "index.ts"))
     ? path.join(lib, "ui", "index.ts")
@@ -221,5 +224,5 @@ test("ui entry exports the 16 reconciled type-only symbols (131 total)", () => {
     const declared = new RegExp(`export interface ${t}\\b|\\btype ${t}\\b`);
     assert.ok(declared.test(src), `type export ${t} missing from ${path.basename(entry)}`);
   }
-  assert.equal(VALUE_EXPORTS.length + TYPE_EXPORTS.length, 131, "the reconciled surface is 131 (83 through M1 + 12 M2 + 2 M3 runtime exports, then SIGNALS-CLARITY M2: +5 −1 runtime, +2 types, then SIGNALS-CLARITY M3: +1 runtime, monthlyFlowPanel, then signals-v3 M2: +5 runtime, then signals-v3 M3: +1 runtime, tickerOnSignalsHtml, then signals-v4 M2: +4 −2 runtime, then signals-v4 M3: +4 runtime, then launch M4a: +4 runtime, then launch M4b: +3 runtime, +2 types, then launch M2: +9 −2 runtime, −1 type)");
+  assert.equal(VALUE_EXPORTS.length + TYPE_EXPORTS.length, 133, "the reconciled surface is 133 (83 through M1 + 12 M2 + 2 M3 runtime exports, then SIGNALS-CLARITY M2: +5 −1 runtime, +2 types, then SIGNALS-CLARITY M3: +1 runtime, monthlyFlowPanel, then signals-v3 M2: +5 runtime, then signals-v3 M3: +1 runtime, tickerOnSignalsHtml, then signals-v4 M2: +4 −2 runtime, then signals-v4 M3: +4 runtime, then launch M4a: +4 runtime, then launch M4b: +3 runtime, +2 types, then launch M2: +9 −2 runtime, −1 type, then DV28: +2 runtime)");
 });

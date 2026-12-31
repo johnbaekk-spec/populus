@@ -126,6 +126,9 @@
 /* R16: the lead cards are the Signals tab's (`.si-cards`, a swipe strip at
    ≤1080px); the home adds the asset as filed under each card's title. */
 .home-page { padding-top: 14px; }
+/* DV28: the Popular band reuses the Try chips; a name and its affiliation keep a gap. */
+.home-popular { margin-bottom: 20px; }
+.home-popular .home-chip { gap: 6px; }
 .home-sec-link { margin-left: auto; }
 .si-card-iss { font: 400 var(--fs-small)/1.4 var(--sans); color: var(--ink3); margin: 0 0 2px; overflow-wrap: anywhere; }
 @media (min-width: 1081px) {

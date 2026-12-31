@@ -500,7 +500,15 @@ export async function renderParitySurfaces(): Promise<Record<string, string>> {
       generatedAtDate: STAMPS.generatedAtDate,
     }),
   );
+  /* DV28: the Popular band with one member chip and one fund chip */
+  const popFund = ui.HOME_POPULAR.funds[0];
+  const popInst: any = {
+    present: true,
+    typingByCik: new Map([[popFund, { cik: popFund, display_name: "Fixture Fund", person: "Fixture Person", manager_type: "hedge_fund", notable: true }]]),
+    concentrationByCik: new Map([[popFund, [{ cik: popFund, period_of_report: "2026-03-31" }]]]),
+  };
   out["homeSectionsHtml"] = ui.homeSectionsHtml({
+    popular: ui.homePopularHtml([{ ...MEMBER, bioguide: ui.HOME_POPULAR.members[0] }], popInst, "2026-03-31", STAMPS.generatedAtDate, CTX, (cik: string) => `/institutional/filers/${Number(cik)}/`),
     lead: ui.homeLeadHtml(triage, CTX, 90),
     congress: ui.congressTileHtml(TXNS, CTX),
     moves: ui.movesTileHtml(fixtureMoves(12), "2026-03-31", (cik: string) => `/institutional/filers/${cik}/`, { filingsThrough: "2026-05-15" }),

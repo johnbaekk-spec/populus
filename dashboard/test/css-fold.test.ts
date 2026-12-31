@@ -58,6 +58,8 @@ import {
   homeLeadHtml,
   homeLedgerHtml,
   homeSectionsHtml,
+  homePopularHtml,
+  HOME_POPULAR,
   homeTrustHtml,
   homeTryChips,
   movesTileHtml,
@@ -913,6 +915,7 @@ function renderCorpus(): string {
       }),
     ),
     homeSectionsHtml({
+      popular: homePopularHtml([{ ...m, bioguide: HOME_POPULAR.members[0] }], { present: false, reason: "module-absent" }, null, "2026-07-24", CTX, (cik) => `/f/${cik}`),
       lead: homeLeadHtml(goldenTriage().triage, CTX, 90),
       congress: congressTileHtml([t], CTX),
       moves: movesTileHtml(fixtureMoves(12), "2026-03-31", (cik) => `/f/${cik}`, { filingsThrough: "2026-05-15" }),
@@ -1134,6 +1137,8 @@ const NEW_RENDERER_CLASSES = [
   "home-ledger", "home-sec-link", "si-card-iss",
   "home-lead", "home-pair", "home-tile", "home-13f-note",
   "home-trust", "home-trust-k", "home-trust-v", "home-trust-s",
+  /* DV28: the Popular band's section (its groups reuse the "Try" strip) */
+  "home-popular",
   /* launch M5 (R28): the Playbooks "Triggers now" table */
   "pb-tg",
 ];
