@@ -21,8 +21,8 @@ CREATE TABLE member_aliases (               -- every fuzzy-match decision is a r
 CREATE UNIQUE INDEX alias_no_overlap
   ON member_aliases (alias, chamber, state, district, valid_from);
 -- resolution (§9.7): an alias row applies only if the filing's filed_date falls in
--- [valid_from, valid_to) AND the member has a term overlapping that date; overlapping
--- candidate rows for one (alias, date) are a defect caught by a CI invariant test.
+-- [valid_from, valid_to) AND the member holds a term on that date (else one ended <=150 days
+-- before it); overlapping candidate rows for one (alias, date) are a CI-tested defect.
 
 CREATE TABLE filings (
   filing_id     TEXT PRIMARY KEY,           -- 'house:<DocID>' | 'senate:<uuid>' | 'kadoa:<id>'

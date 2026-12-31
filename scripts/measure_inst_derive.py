@@ -1139,6 +1139,53 @@ def _fragment_entry_json(fragment: dict) -> str:
     return f"{_dumps(key)}:{_dumps(fragment)}"
 
 
+def _pack_records(records: list[dict]) -> dict:
+    """Parity with TypeScript ``packFilerRecords``: positional records, one
+    field list per record shape, shapes in first-appearance order."""
+    shapes: list[list[str]] = []
+    index: dict[tuple, int] = {}
+    packed = []
+    for record in records:
+        keys = tuple(record)
+        shape = index.setdefault(keys, len(shapes))
+        if shape == len(shapes):
+            shapes.append(list(keys))
+        packed.append([shape, *(record[k] for k in keys)])
+    return {"n": len(records), "shapes": shapes, "records": packed}
+
+
+def _unpack_records(data) -> list[dict]:
+    """Parity with TypeScript ``unpackFilerRecords``, with the same rejections."""
+    if not isinstance(data, dict) or list(data) != ["n", "shapes", "records"]:
+        raise ValueError("packed records keys are not n, shapes, records")
+    n, shapes, records = data["n"], data["shapes"], data["records"]
+    if type(n) is not int or n < 1:
+        raise ValueError("packed records n is not an integer >= 1")
+    if not isinstance(shapes, list) or not isinstance(records, list):
+        raise ValueError("packed shapes/records are not arrays")
+    if len(records) != n:
+        raise ValueError("packed records n contradicts the record count")
+    for shape in shapes:
+        if (not isinstance(shape, list) or not shape
+                or not all(isinstance(k, str) for k in shape)
+                or len(set(shape)) != len(shape)):
+            raise ValueError("packed shape is not a non-empty list of unique strings")
+    out = []
+    for record in records:
+        if not isinstance(record, list) or not record:
+            raise ValueError("packed record is not an array")
+        shape = record[0]
+        if type(shape) is not int or not 0 <= shape < len(shapes):
+            raise ValueError("packed record shape index is out of range")
+        if len(record) != len(shapes[shape]) + 1:
+            raise ValueError("packed record width contradicts its shape")
+        out.append(dict(zip(shapes[shape], record[1:])))
+    # Only the packer's own canonical shapes decode: reordered, duplicate or unused shapes would relabel fields.
+    if _pack_records(out)["shapes"] != shapes:
+        raise ValueError("packed shapes are not the canonical first-appearance list")
+    return out
+
+
 def _chunk_fragment_records(
     cik: str, section: str, period: str | None, records: list,
 ) -> list[tuple]:
@@ -1162,19 +1209,23 @@ def _chunk_fragment_records(
             data=[],
         )))
 
+    # Sizing stays the conservative object-JSON measure; rows/deltas then ship packed.
+    def wire(chunk: list):
+        return chunk if section == "filings" else _pack_records(chunk)
+
     current_bytes = empty_bytes(start)
     for record in records:
         record_bytes = _byte_len(_dumps(record))
         cost = record_bytes + (1 if current else 0)
         if current and current_bytes + cost > FILER_FRAGMENT_TARGET_BYTES:
-            chunks.append((section, period, start, current))
+            chunks.append((section, period, start, wire(current)))
             start += len(current)
             current = []
             current_bytes = empty_bytes(start)
         current.append(record)
         current_bytes += record_bytes + (1 if len(current) > 1 else 0)
     if current:
-        chunks.append((section, period, start, current))
+        chunks.append((section, period, start, wire(current)))
     return chunks
 
 
@@ -1270,7 +1321,7 @@ def reassemble_filer_fragments(fragments: list[dict]) -> dict:
             period = fragment["period"]
             if period not in target or fragment["start"] != len(target[period]):
                 raise ValueError("fragment period/start is not contiguous")
-            target[period].extend(fragment["data"])
+            target[period].extend(_unpack_records(fragment["data"]))
     if list(filings) != meta["filingKeys"]:
         raise ValueError("filing key sequence disagrees with metadata")
     return {

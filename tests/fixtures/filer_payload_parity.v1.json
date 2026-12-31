@@ -211,7 +211,8 @@
             "period": null,
             "start": 0,
             "records": null,
-            "entry_utf8_bytes": 1015
+            "entry_utf8_bytes": 1015,
+            "entry_sha256": "e4d0ea766f713f4b0cbc901f5088f9714571626a1a338c406ecd33acf2239962"
           },
           {
             "part": 1,
@@ -219,7 +220,8 @@
             "period": null,
             "start": 0,
             "records": 2,
-            "entry_utf8_bytes": 479
+            "entry_utf8_bytes": 479,
+            "entry_sha256": "cef2c61a9676ba5910904fa944e617b2fc4310e231539f1e56a3345ea36f03be"
           },
           {
             "part": 2,
@@ -227,7 +229,8 @@
             "period": "2025-12-31",
             "start": 0,
             "records": 1,
-            "entry_utf8_bytes": 456
+            "entry_utf8_bytes": 489,
+            "entry_sha256": "b3b29c46bda71743b4d9f6979ed52819902b35cdbd5b50e9cf44f2d6a6a22759"
           },
           {
             "part": 3,
@@ -235,7 +238,8 @@
             "period": "2026-03-31",
             "start": 0,
             "records": 5,
-            "entry_utf8_bytes": 1601
+            "entry_utf8_bytes": 938,
+            "entry_sha256": "5799fe23983e99686dee16d30a08b1fdbfbb11132e55fbd899b8180e5b043096"
           },
           {
             "part": 4,
@@ -243,7 +247,8 @@
             "period": "2026-03-31",
             "start": 0,
             "records": 1,
-            "entry_utf8_bytes": 434
+            "entry_utf8_bytes": 467,
+            "entry_sha256": "6a8adc7d9ff6e1cab44f2631b14c10f38672e89a9ae7e5970a04bef730400f40"
           }
         ]
       },
@@ -286,7 +291,8 @@
             "period": null,
             "start": 0,
             "records": null,
-            "entry_utf8_bytes": 492
+            "entry_utf8_bytes": 492,
+            "entry_sha256": "3d793eaa08b49c6cd9b06cc441636cc857359b40a180443d75ba798a7496f039"
           }
         ]
       },
@@ -346,7 +352,8 @@
             "period": null,
             "start": 0,
             "records": null,
-            "entry_utf8_bytes": 886
+            "entry_utf8_bytes": 886,
+            "entry_sha256": "ffbcb524175e2390b0ba6469bb0be1870ca05358799bf1702cd50983e5044034"
           },
           {
             "part": 1,
@@ -354,7 +361,8 @@
             "period": "2026-03-31",
             "start": 0,
             "records": 6,
-            "entry_utf8_bytes": 721907
+            "entry_utf8_bytes": 721070,
+            "entry_sha256": "a69c08af7c130cc144b0a422af8dc7ade80d9f1eddb7d07ff764ee3e4621830b"
           },
           {
             "part": 2,
@@ -362,7 +370,8 @@
             "period": "2026-03-31",
             "start": 6,
             "records": 6,
-            "entry_utf8_bytes": 721911
+            "entry_utf8_bytes": 721074,
+            "entry_sha256": "8a850f1322af5e66b83540bcba7e4fbb2135e1c1fc5d5ce380e47bd54dfbb97d"
           },
           {
             "part": 3,
@@ -370,12 +379,128 @@
             "period": "2026-03-31",
             "start": 12,
             "records": 5,
-            "entry_utf8_bytes": 601623
+            "entry_utf8_bytes": 600960,
+            "entry_sha256": "958b3add71a883a445bb660c707836a8c7bf6752f20ea4aea7d0c0496d1608d3"
           }
         ]
       },
       "expected_sha256": "e30210de9f56bddfee5de4e5426e79e0ce1ac5b7e0d6c6cb98e4f4d5a2a828b7",
       "expected_utf8_bytes": 2045773
+    }
+  ],
+  "transport_cases": [
+    {
+      "name": "mixed_row_and_delta_shapes",
+      "records": [
+        {
+          "cik": "0001067983",
+          "period": "2026-03-31",
+          "filing_key": 1,
+          "security_id": null,
+          "cusip": "037833100",
+          "issuer_name": "APPLE INC",
+          "title_of_class": "COM",
+          "value_usd": 900,
+          "shares": 5,
+          "ssh_type": "SH",
+          "put_call": "LONG",
+          "position_key": "cusip:037833100",
+          "put_call_bucket": "LONG",
+          "unit_key": "SH",
+          "flags": [],
+          "issuer_key": "ent:apple"
+        },
+        {
+          "cik": "0001067983",
+          "period": "2026-03-31",
+          "filing_key": 1,
+          "security_id": null,
+          "cusip": "037833100",
+          "issuer_name": "APPLE INC",
+          "title_of_class": "COM",
+          "value_usd": 900,
+          "shares": 5,
+          "ssh_type": "SH",
+          "put_call": "LONG",
+          "position_key": "cusip:037833100",
+          "put_call_bucket": "LONG",
+          "unit_key": "SH",
+          "flags": [],
+          "ticker": "AAPL"
+        },
+        {
+          "cik": "0001067983",
+          "period": "2026-03-31",
+          "filing_key": 1,
+          "security_id": null,
+          "cusip": "037833100",
+          "issuer_name": "SOCIÉTÉ GÉNÉRALE",
+          "title_of_class": "COM",
+          "value_usd": null,
+          "shares": null,
+          "ssh_type": "SH",
+          "put_call": "LONG",
+          "position_key": "cusip:037833100",
+          "put_call_bucket": "LONG",
+          "unit_key": "SH",
+          "flags": [
+            "ff_a"
+          ],
+          "issuer_key": "name:societe"
+        },
+        {
+          "cik": "0001067983",
+          "position_key": "cusip:037833100",
+          "put_call": "LONG",
+          "curr_period": "2026-03-31",
+          "prev_period": "2025-12-31",
+          "change_kind": "add",
+          "prev_value_usd": 700,
+          "curr_value_usd": 900,
+          "delta_value_usd": 200,
+          "prev_shares": 4,
+          "curr_shares": 5,
+          "delta_shares": 1,
+          "ssh_prnamt_type": "SH",
+          "flags": []
+        },
+        {
+          "cik": "0001067983",
+          "position_key": "cusip:037833100",
+          "put_call": "LONG",
+          "curr_period": "2026-03-31",
+          "prev_period": "2025-12-31",
+          "change_kind": "add",
+          "prev_value_usd": null,
+          "curr_value_usd": 900,
+          "delta_value_usd": null,
+          "prev_shares": 4,
+          "curr_shares": 5,
+          "delta_shares": 1,
+          "ssh_prnamt_type": "SH",
+          "flags": [],
+          "issuer_name": "SOCIÉTÉ GÉNÉRALE",
+          "title_of_class": null,
+          "issuer_key": "name:societe"
+        },
+        {
+          "cik": "0001067983",
+          "position_key": "cusip:037833100",
+          "put_call": "LONG",
+          "curr_period": "2026-03-31",
+          "prev_period": "2025-12-31",
+          "change_kind": "exit",
+          "prev_value_usd": 700,
+          "curr_value_usd": null,
+          "delta_value_usd": 200,
+          "prev_shares": 4,
+          "curr_shares": 5,
+          "delta_shares": 1,
+          "ssh_prnamt_type": "SH",
+          "flags": []
+        }
+      ],
+      "expected_packed": "{\"n\":6,\"shapes\":[[\"cik\",\"period\",\"filing_key\",\"security_id\",\"cusip\",\"issuer_name\",\"title_of_class\",\"value_usd\",\"shares\",\"ssh_type\",\"put_call\",\"position_key\",\"put_call_bucket\",\"unit_key\",\"flags\",\"issuer_key\"],[\"cik\",\"period\",\"filing_key\",\"security_id\",\"cusip\",\"issuer_name\",\"title_of_class\",\"value_usd\",\"shares\",\"ssh_type\",\"put_call\",\"position_key\",\"put_call_bucket\",\"unit_key\",\"flags\",\"ticker\"],[\"cik\",\"position_key\",\"put_call\",\"curr_period\",\"prev_period\",\"change_kind\",\"prev_value_usd\",\"curr_value_usd\",\"delta_value_usd\",\"prev_shares\",\"curr_shares\",\"delta_shares\",\"ssh_prnamt_type\",\"flags\"],[\"cik\",\"position_key\",\"put_call\",\"curr_period\",\"prev_period\",\"change_kind\",\"prev_value_usd\",\"curr_value_usd\",\"delta_value_usd\",\"prev_shares\",\"curr_shares\",\"delta_shares\",\"ssh_prnamt_type\",\"flags\",\"issuer_name\",\"title_of_class\",\"issuer_key\"]],\"records\":[[0,\"0001067983\",\"2026-03-31\",1,null,\"037833100\",\"APPLE INC\",\"COM\",900,5,\"SH\",\"LONG\",\"cusip:037833100\",\"LONG\",\"SH\",[],\"ent:apple\"],[1,\"0001067983\",\"2026-03-31\",1,null,\"037833100\",\"APPLE INC\",\"COM\",900,5,\"SH\",\"LONG\",\"cusip:037833100\",\"LONG\",\"SH\",[],\"AAPL\"],[0,\"0001067983\",\"2026-03-31\",1,null,\"037833100\",\"SOCIÉTÉ GÉNÉRALE\",\"COM\",null,null,\"SH\",\"LONG\",\"cusip:037833100\",\"LONG\",\"SH\",[\"ff_a\"],\"name:societe\"],[2,\"0001067983\",\"cusip:037833100\",\"LONG\",\"2026-03-31\",\"2025-12-31\",\"add\",700,900,200,4,5,1,\"SH\",[]],[3,\"0001067983\",\"cusip:037833100\",\"LONG\",\"2026-03-31\",\"2025-12-31\",\"add\",null,900,null,4,5,1,\"SH\",[],\"SOCIÉTÉ GÉNÉRALE\",null,\"name:societe\"],[2,\"0001067983\",\"cusip:037833100\",\"LONG\",\"2026-03-31\",\"2025-12-31\",\"exit\",700,null,200,4,5,1,\"SH\",[]]]}"
     }
   ]
 }

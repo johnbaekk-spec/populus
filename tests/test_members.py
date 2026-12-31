@@ -16,11 +16,13 @@ import pytest
 import yaml
 
 from populus.members import (
+    FORMER_MEMBER_WINDOW_DAYS,
     JoinReport,
     apply_member_join,
     alias_overlap_errors,
     build_resolver,
     default_aliases_text,
+    format_join_summary,
     house_hints_from_index,
     kadoa_hints_from_trades,
     load_aliases,
@@ -266,7 +268,8 @@ def test_resolver_constraints_chamber_term_state_district(initialized_db, make_m
     # Term boundaries are inclusive on both ends.
     assert resolver.resolve("Cantwell, Maria", "house", "1993-01-05").bioguide_id == "C000001"
     assert resolver.resolve("Cantwell, Maria", "house", "1995-01-03").bioguide_id == "C000001"
-    assert resolver.resolve("Cantwell, Maria", "house", "1995-01-04").bioguide_id is None
+    # The day after a term ends, the filing links through the former-member pass.
+    assert resolver.resolve("Cantwell, Maria", "house", "1995-01-04").outcome == "former_member"
     # District is a HARD constraint whenever supplied (R2/R4/F3): a matching
     # district resolves, and a MISMATCHED district resolves to NULL — never
     # silently dropped to attribute the filing to a non-matching member.
@@ -437,8 +440,9 @@ def test_alias_precedence_windows_and_conflict(initialized_db, make_member, make
     assert alias_overlap_errors(initialized_db)  # and CI flags the file
 
 
-def test_alias_requires_member_term_overlap(initialized_db, make_member, make_alias):
-    # An alias cannot time-travel past the member's terms (G14).
+def test_alias_requires_member_term_or_window(initialized_db, make_member, make_alias):
+    # An alias cannot time-travel past the member's terms (G14) beyond the
+    # former-member window: 2016-06-01 is 515 days after the term ended.
     make_member(
         initialized_db,
         "D000001",
@@ -603,6 +607,188 @@ def test_kadoa_hints_include_state_and_district(tmp_path):
     assert hints["kadoa:house_2_g0"] == ("CA", "39")  # state + district from suffix
     assert hints["kadoa:senate_00000000-0000-4000-8000-000000000001_t0"] == ("AL", None)
     assert len(hints) == 3  # the OGE row contributes nothing
+
+
+# --- former members (§9.7 window) ----------------------------------------------
+
+
+def _res(resolution):
+    return (resolution.bioguide_id, resolution.outcome)
+
+
+def _rep(start, end, state="TX", district=5):
+    return {"type": "rep", "start": start, "end": end, "state": state, "district": district}
+
+
+def test_former_member_window_boundaries(initialized_db, make_member):
+    assert FORMER_MEMBER_WINDOW_DAYS == 150
+    make_member(initialized_db, "D000001", terms=[_rep("2021-01-03", "2023-01-03")])
+    resolver = build_resolver(initialized_db)
+    assert _res(resolver.resolve("Doe, Jane", "house", "2023-01-03")) == ("D000001", "matched")
+    assert _res(resolver.resolve("Doe, Jane", "house", "2023-01-04")) == ("D000001", "former_member")
+    assert _res(resolver.resolve("Doe, Jane", "house", "2023-06-02")) == ("D000001", "former_member")
+    assert _res(resolver.resolve("Doe, Jane", "house", "2023-06-03")) == (None, "unmatched")
+
+
+def test_former_member_uses_the_filing_chamber(initialized_db, make_member):
+    # Hern left the House on 2026-11-30 and joined the Senate the same day.
+    make_member(
+        initialized_db,
+        "H001082",
+        first="Kevin",
+        last="Hern",
+        terms=[
+            _rep("2025-01-03", "2026-11-30", state="OK", district=1),
+            {"type": "sen", "start": "2026-11-30", "end": "2027-01-03", "state": "OK"},
+        ],
+    )
+    make_member(initialized_db, "S000001", first="John", last="Smith", terms=[_rep("2025-01-03", "2026-11-30")])
+    resolver = build_resolver(initialized_db)
+    assert _res(resolver.resolve("Hern, Kevin", "house", "2026-12-22")) == ("H001082", "former_member")
+    assert _res(resolver.resolve("Hern, Kevin", "senate", "2026-12-22")) == ("H001082", "matched")
+    # An ex-House member with no Senate term never links to a Senate filing.
+    assert _res(resolver.resolve("Smith, John", "senate", "2026-12-22")) == (None, "unmatched")
+
+
+def test_former_member_between_terms_and_before_first_term(initialized_db, make_member):
+    make_member(
+        initialized_db,
+        "D000001",
+        terms=[_rep("2013-01-03", "2015-01-03"), _rep("2015-01-06", "2017-01-03")],
+    )
+    resolver = build_resolver(initialized_db)
+    assert _res(resolver.resolve("Doe, Jane", "house", "2015-01-05")) == ("D000001", "former_member")
+    assert _res(resolver.resolve("Doe, Jane", "house", "2012-12-01")) == (None, "unmatched")
+
+
+def test_in_term_result_never_falls_through(initialized_db, make_member, make_alias):
+    make_member(initialized_db, "D000001", terms=[_rep("2025-01-03", "2027-01-03")])
+    make_member(initialized_db, "D000003", terms=[_rep("2023-01-03", "2026-11-30", district=7)])
+    resolver = build_resolver(initialized_db)
+    # The sitting member wins over a same-name former member.
+    assert _res(resolver.resolve("Doe, Jane", "house", "2026-12-22")) == ("D000001", "matched")
+
+    make_member(initialized_db, "D000002", terms=[_rep("2025-01-03", "2027-01-03", district=9)])
+    make_alias(initialized_db, alias="J. Doe", bioguide_id="D000001")
+    make_alias(initialized_db, alias="J. Doe", bioguide_id="D000002")
+    make_alias(initialized_db, alias="J. Doe", bioguide_id="D000003")
+    resolver = build_resolver(initialized_db)
+    # In-term ambiguity and alias conflicts stay unlinked; the former D000003
+    # would otherwise be the only match of the second pass.
+    assert _res(resolver.resolve("Doe, Jane", "house", "2026-12-22")) == (None, "ambiguous")
+    assert _res(resolver.resolve("J. Doe", "house", "2026-12-22")) == (None, "alias_conflict")
+
+
+def test_two_former_members_with_one_name_stay_unlinked(initialized_db, make_member):
+    make_member(initialized_db, "D000001", terms=[_rep("2021-01-03", "2023-01-03")])
+    make_member(initialized_db, "D000002", terms=[_rep("2021-01-03", "2023-01-03", district=9)])
+    resolver = build_resolver(initialized_db)
+    assert _res(resolver.resolve("Doe, Jane", "house", "2023-02-01")) == (None, "ambiguous")
+
+
+def test_former_member_hints_test_the_latest_ended_term(initialized_db, make_member):
+    # A special election moved D000001 from district 5 to 7; both ended in the window.
+    make_member(
+        initialized_db,
+        "D000001",
+        terms=[_rep("2021-01-03", "2022-11-01"), _rep("2022-11-15", "2023-01-03", district=7)],
+    )
+    resolver = build_resolver(initialized_db)
+    filed = "2023-02-01"
+    assert _res(resolver.resolve("Doe, Jane", "house", filed, state="TX", district="7")) == (
+        "D000001",
+        "former_member",
+    )
+    assert resolver.resolve("Doe, Jane", "house", filed, state="TX", district="5").bioguide_id is None
+    assert resolver.resolve("Doe, Jane", "house", filed, state="CA").bioguide_id is None
+
+
+def test_sitting_member_with_stale_district_is_not_a_former_member(initialized_db, make_member):
+    make_member(
+        initialized_db,
+        "D000001",
+        terms=[_rep("2021-01-03", "2025-01-03"), _rep("2025-01-03", "2027-01-03", district=7)],
+    )
+    resolver = build_resolver(initialized_db)
+    assert _res(resolver.resolve("Doe, Jane", "house", "2025-02-01", district="5")) == (None, "unmatched")
+
+
+def test_former_member_aliases_and_alternate_names_keep_the_filing_date(
+    initialized_db, make_member, make_alias
+):
+    make_member(
+        initialized_db,
+        "D000001",
+        terms=[_rep("2021-01-03", "2023-01-03", state="CA", district=9)],
+        other_names=[{"last": "Smith", "end": "2023-02-01"}],
+    )
+    make_alias(initialized_db, alias="J.Q. Doe", bioguide_id="D000001", state="CA", district="12")
+    make_alias(initialized_db, alias="Doe, J.", bioguide_id="D000001", valid_to="2023-02-01")
+    resolver = build_resolver(initialized_db)
+    # Unlike an in-term alias, the hints must also fit the latest ended term (CA-9), R2.
+    assert resolver.resolve("J.Q. Doe", "house", "2023-03-01", state="CA", district="12").bioguide_id is None
+    assert _res(resolver.resolve("Doe, J.", "house", "2023-01-20")) == ("D000001", "former_member")
+    # Windows that closed after the term ended but before the filing do not apply.
+    assert resolver.resolve("Doe, J.", "house", "2023-03-01").bioguide_id is None
+    assert resolver.resolve("Smith, Jane", "house", "2023-03-01").bioguide_id is None
+
+
+def test_former_member_pass_tolerates_non_iso_dates(initialized_db, make_member):
+    make_member(initialized_db, "D000001", terms=[_rep("2021-01-03", "2023-01-03")])
+    make_member(initialized_db, "B000001", first="Bad", last="End", terms=[_rep("2021-01-03", "2023-01-3x")])
+    resolver = build_resolver(initialized_db)
+    assert _res(resolver.resolve("Doe, Jane", "house", "2023-13-01")) == (None, "unmatched")
+    assert _res(resolver.resolve("End, Bad", "house", "2023-03-01")) == (None, "unmatched")
+
+
+def test_malformed_started_term_never_lets_an_older_term_link(initialized_db, make_member):
+    # Invariant: a started term with a non-ISO end never lets an older term link.
+    make_member(
+        initialized_db,
+        "D000001",
+        terms=[_rep("2021-01-03", "2022-11-01"), _rep("2022-11-15", "2023-01-3x", district=7)],
+    )
+    resolver = build_resolver(initialized_db)
+    assert _res(resolver.resolve("Doe, Jane", "house", "2023-02-01", district="5")) == (None, "unmatched")
+    assert _res(resolver.resolve("Doe, Jane", "house", "2023-02-01")) == (None, "unmatched")
+
+
+def test_former_member_pass_ignores_terms_not_yet_started(initialized_db, make_member):
+    # A later term with a non-ISO end (YAML int) must not abort the between-terms link.
+    make_member(
+        initialized_db,
+        "D000001",
+        terms=[_rep("2021-01-03", "2023-01-03"), {**_rep("2023-03-01", None), "end": 2027}],
+    )
+    # A first term whose erroneous end precedes its start cannot link before service.
+    make_member(initialized_db, "B000001", first="Bad", last="End", terms=[_rep("2013-01-03", "2012-11-30")])
+    resolver = build_resolver(initialized_db)
+    assert _res(resolver.resolve("Doe, Jane", "house", "2023-02-01")) == ("D000001", "former_member")
+    assert _res(resolver.resolve("End, Bad", "house", "2012-12-01")) == (None, "unmatched")
+
+
+def test_join_reports_former_member_links(initialized_db, make_member, make_filing, make_row):
+    from populus.load import load_filing
+
+    make_member(initialized_db, "D000001", terms=[_rep("2021-01-03", "2023-01-03")])
+    make_filing(initialized_db, filing_id="house:1", filed_date="2023-02-01")
+    load_filing(
+        initialized_db,
+        "house:1",
+        [make_row(asset_name="A")],
+        parse_status="parsed",
+        parser_version="t",
+        normalization_version="t",
+    )
+    report = apply_member_join(initialized_db)
+    assert report.outcomes == {"former_member": 1}
+    assert "former_member 1" in format_join_summary(report)
+    assert initialized_db.execute("SELECT bioguide_id FROM filings").fetchall() == [("D000001",)]
+    assert initialized_db.execute("SELECT bioguide_id FROM transactions").fetchall() == [("D000001",)]
+    again = apply_member_join(initialized_db)
+    assert (again.changed, again.outcomes) == (0, {"former_member": 1})
+    assert initialized_db.execute("SELECT bioguide_id FROM filings").fetchall() == [("D000001",)]
+    assert initialized_db.execute("SELECT bioguide_id FROM transactions").fetchall() == [("D000001",)]
 
 
 # --- join pass (R4) -----------------------------------------------------------

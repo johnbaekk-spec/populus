@@ -375,8 +375,10 @@ def test_the_m2_11_measured_projection_fits_with_recorded_headroom():
     # Launch redesign M7b (LD29) added the /institutional/ directory shard
     # family, at most INST_DIRECTORY_SHARDS_MAX = 8 files: 15,941 -> 15,949 and
     # headroom 2,059 -> 2,051, restated here together with the constant.
-    assert (projected, GLOBAL_FILE_CAP - projected) == (15_949, 2_051), (
-        f"headroom is {GLOBAL_FILE_CAP - projected:,}, not the 2,051 this suite"
+    # Positional filer records (transport v5) added the v4 tombstone:
+    # 15,949 -> 15,950 and headroom 2,051 -> 2,050.
+    assert (projected, GLOBAL_FILE_CAP - projected) == (15_950, 2_050), (
+        f"headroom is {GLOBAL_FILE_CAP - projected:,}, not the 2,050 this suite"
         " records. Restate the constants and this test together or they will"
         " disagree again"
     )
@@ -447,10 +449,11 @@ def test_the_v1_transition_term_is_a_load_bearing_parameter():
         measured_files=M1_MEASURED_PAGES, filer_v1_transition_files=0
     )
     # M2-12 added the v2 tombstone beside v1 (Codex F3); the refinement review's
-    # F3 added the v3 tombstone, so the term is 3. The property under test is that
+    # F3 added the v3 tombstone and positional records (transport v5) the v4
+    # tombstone, so the term is 4. The property under test is that
     # the term is LOAD-BEARING — zeroing it must move the projection by exactly
     # its own size — not that it equals any one number.
-    assert with_term - without == FILER_V1_TRANSITION_FILES == 3
+    assert with_term - without == FILER_V1_TRANSITION_FILES == 4
 
 
 def test_fragment_geometry_constants_are_exact():
@@ -518,7 +521,7 @@ def test_the_directory_shard_term_is_in_the_reservation_total():
         + FILER_V1_TRANSITION_FILES
         + INST_DIRECTORY_SHARDS_MAX
     )
-    assert reserved_file_total() == 5_672
+    assert reserved_file_total() == 5_673
 
 
 def test_the_directory_family_fits_the_measured_production_headroom():

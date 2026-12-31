@@ -61,15 +61,15 @@ _PAPER_YIELD_THRESHOLD = 200
 
 
 #: Ceiling on pages any extractor will walk (security audit R2, M3). PTRs are
-#: a handful of pages; the largest real filing in the corpus is well under
-#: 100. pypdf 6.16 closes the known per-page advisories, but a pathological
+#: usually a few pages; the largest real filing is 334 (DocID 20035402, which
+#: the old 200 refused). pypdf 6.16 closes the per-page advisories, but a bad
 #: PDF still runs in-process, so the bound is structural, not advisory-driven.
 #: ONE constant for every House extractor — a bound applied to one engine and
 #: not its fallback is how the property silently disappears. The 13(f) list
 #: parser reuses these extractors with its own declared ceiling
 #: (``list13f.MAX_LIST13F_PDF_PAGES``): the list is hundreds of pages, and
 #: sharing this one refused every real list.
-MAX_PDF_PAGES = 200
+MAX_PDF_PAGES = 500
 
 
 class UnreadablePdfError(Exception):

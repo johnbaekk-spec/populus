@@ -40,10 +40,10 @@ const FILER_PAYLOAD_VERSION = 1;
 /** The routing index the `/e/` driver resolves tail CIKs through (LD-9).
     Defined here — the browser-safe module — because the driver ships these to
     the client while the shard planner (`data.ts`, server-only) emits them. */
-export const FILER_INDEX_PATH = "/institutional/data/filers/index.v4.json";
+export const FILER_INDEX_PATH = "/institutional/data/filers/index.v5.json";
 
 export function filerShardPath(shard: number): string {
-  return `/institutional/data/filers/${encodeURIComponent(String(shard))}.v4.json`;
+  return `/institutional/data/filers/${encodeURIComponent(String(shard))}.v5.json`;
 }
 
 /** Cross-runtime transport budget mirrors. Python `inst_budget.py` remains the
@@ -838,6 +838,69 @@ export function serializeFilerFragmentEntry(fragment: FilerFragmentV2): string {
   return `${JSON.stringify(key)}:${JSON.stringify(fragment)}`;
 }
 
+/** Positional wire form of one `rows`/`deltas` fragment (shard transport v5):
+    each record is `[shape, ...values]`, its field names listed once in `shapes`
+    in first-appearance order, each shape the record's own key order. */
+export interface PackedFilerRecords {
+  n: number;
+  shapes: string[][];
+  records: unknown[][];
+}
+
+export function packFilerRecords(records: readonly object[]): PackedFilerRecords {
+  const shapes: string[][] = [];
+  const shapeIndex = new Map<string, number>();
+  const packed = records.map((record) => {
+    const values = record as Record<string, unknown>;
+    // JSON.stringify drops undefined-valued keys; packing must too, or they would decode as null.
+    const keys = Object.keys(values).filter((key) => values[key] !== undefined);
+    const signature = JSON.stringify(keys);
+    let shape = shapeIndex.get(signature);
+    if (shape === undefined) {
+      shape = shapes.length;
+      shapeIndex.set(signature, shape);
+      shapes.push(keys);
+    }
+    return [shape, ...keys.map((key) => values[key])];
+  });
+  return { n: records.length, shapes, records: packed };
+}
+
+/** Strict inverse of `packFilerRecords`: any malformed, truncated or shifted
+    body is `bad_payload`, never a partial row list. Records are built with
+    `Object.fromEntries`, so a `__proto__` field name stays an own property
+    (which the strict payload validator then rejects as an unknown key). */
+export function unpackFilerRecords(raw: unknown, field: string): Record<string, unknown>[] {
+  requireExactObjectKeys(raw, ["n", "shapes", "records"], field);
+  const { n, shapes, records } = raw as Record<string, unknown>;
+  if (!Number.isInteger(n) || (n as number) < 1) bad(`${field}.n is not an integer >= 1`);
+  if (!Array.isArray(shapes)) bad(`${field}.shapes is not an array`);
+  if (!Array.isArray(records)) bad(`${field}.records is not an array`);
+  if (records.length !== n) bad(`${field}.n ${String(n)} != ${records.length} records`);
+  const fieldLists = shapes.map((shape, i) => {
+    const keys = uniqueStrings(shape, `${field}.shapes[${i}]`);
+    if (keys.length === 0) bad(`${field}.shapes[${i}] is empty`);
+    return keys;
+  });
+  const out = records.map((record, i) => {
+    if (!Array.isArray(record)) bad(`${field}.records[${i}] is not an array`);
+    const shape = record[0];
+    if (!Number.isInteger(shape) || shape < 0 || shape >= fieldLists.length) {
+      bad(`${field}.records[${i}] shape index is not an integer in 0..${fieldLists.length - 1}`);
+    }
+    const keys = fieldLists[shape]!;
+    if (record.length !== keys.length + 1) {
+      bad(`${field}.records[${i}] has ${record.length - 1} values for a ${keys.length}-field shape`);
+    }
+    return Object.fromEntries(keys.map((key, k) => [key, record[k + 1]]));
+  });
+  // Only the packer's own canonical shapes decode: reordered, duplicate or unused shapes would relabel fields.
+  if (JSON.stringify(packFilerRecords(out).shapes) !== JSON.stringify(fieldLists)) {
+    bad(`${field} shapes are not the canonical first-appearance list`);
+  }
+  return out;
+}
+
 function chunkFragmentRecords(
   cik: string,
   section: Exclude<FilerFragmentSectionV2, "meta">,
@@ -856,12 +919,15 @@ function chunkFragmentRecords(
       ),
     );
 
+  // Sizing stays the conservative object-JSON measure; `rows`/`deltas` then ship packed.
+  const wire = (chunk: unknown[]): unknown =>
+    section === "filings" ? chunk : packFilerRecords(chunk as object[]);
   let currentBytes = emptyBytes(start);
   for (const record of records) {
     const recordBytes = utf8Bytes(JSON.stringify(record));
     const cost = recordBytes + (current.length > 0 ? 1 : 0);
     if (current.length > 0 && currentBytes + cost > FILER_FRAGMENT_TARGET_BYTES) {
-      out.push({ section, period, start, data: current });
+      out.push({ section, period, start, data: wire(current) });
       start += current.length;
       current = [];
       currentBytes = emptyBytes(start);
@@ -869,7 +935,7 @@ function chunkFragmentRecords(
     current.push(record);
     currentBytes += recordBytes + (current.length > 1 ? 1 : 0);
   }
-  if (current.length > 0) out.push({ section, period, start, data: current });
+  if (current.length > 0) out.push({ section, period, start, data: wire(current) });
   return out;
 }
 
@@ -966,10 +1032,10 @@ export function parseFilerFragmentV2(raw: unknown): FilerFragmentV2 {
   const period = stringOrNull(raw.period, "fragment.period");
   const start = reqInteger(raw.start, "fragment.start", 0, Number.MAX_SAFE_INTEGER);
   if (raw.data === undefined) missing("fragment.data");
-  if (section === "meta") {
-    if (!isRecord(raw.data)) bad("metadata fragment data is not an object");
-  } else if (!Array.isArray(raw.data)) {
-    bad(`${section} fragment data is not an array`);
+  if (section === "filings") {
+    if (!Array.isArray(raw.data)) bad("filings fragment data is not an array");
+  } else if (!isRecord(raw.data)) {
+    bad(`${section} fragment data is not an object`);
   }
   return {
     v: 2,
@@ -1074,7 +1140,9 @@ export function reassembleFilerFragments(
   );
   let lastGroup = 0;
   for (const fragment of fragments.slice(1)) {
-    if ((fragment.data as unknown[]).length === 0) bad(`fragment ${fragment.part} has empty data`);
+    if (fragment.section === "filings" && (fragment.data as unknown[]).length === 0) {
+      bad(`fragment ${fragment.part} has empty data`);
+    }
     let group: number;
     if (fragment.section === "filings") group = 1;
     else if (fragment.section === "rows") group = 2 + rowPeriods.indexOf(fragment.period ?? "");
@@ -1102,7 +1170,7 @@ export function reassembleFilerFragments(
       if (list === undefined || fragment.start !== list.length) {
         bad(`${fragment.section} fragment ${fragment.part} has a contradictory period/start`);
       }
-      list.push(...(fragment.data as unknown[]));
+      for (const record of unpackFilerRecords(fragment.data, `${fragment.section} fragment ${fragment.part} data`)) list.push(record);
     }
   }
   if (Object.keys(filings).length !== filingKeys.length

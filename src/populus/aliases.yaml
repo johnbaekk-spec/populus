@@ -20,7 +20,8 @@
 #                  justification; entries without a note are rejected)
 #
 # Resolution additionally requires the member to hold a term of the alias's
-# chamber overlapping the filing's filed_date, so none of these rows can
+# chamber on the filing's filed_date, or one that ended at most 150 days
+# before it (members.FORMER_MEMBER_WINDOW_DAYS), so none of these rows can
 # time-travel (G14). Overlapping applicable rows for one (alias, date) are a
 # defect caught by the CI invariant test (members.alias_overlap_errors).
 #

@@ -8,8 +8,9 @@ reference — never hand-edited. The dashboard suite then has to reproduce the
 result byte-for-byte independently; that cross-runtime agreement is the check,
 and it is worthless if either side's numbers were typed in by hand.
 
-Inputs (`args`, `rawRows`/`generateRows`, `filings`, `agg`, `columns`) are
-carried through untouched: this rewrites only what the code computes.
+Inputs (`args`, `rawRows`/`generateRows`, `filings`, `agg`, `columns`, and each
+`transport_cases[].records`) are carried through untouched: this rewrites only
+what the code computes.
 """
 
 from __future__ import annotations
@@ -67,10 +68,16 @@ def main() -> int:
                     "section": f["section"],
                     "period": f["period"],
                     "start": f["start"],
-                    "records": len(f["data"]) if isinstance(f["data"], list) else None,
+                    "records": (
+                        f["data"]["n"] if f["section"] in ("rows", "deltas")
+                        else len(f["data"]) if isinstance(f["data"], list) else None
+                    ),
                     "entry_utf8_bytes": len(
                         measure_inst_derive._fragment_entry_json(f).encode("utf-8")
                     ),
+                    "entry_sha256": hashlib.sha256(
+                        measure_inst_derive._fragment_entry_json(f).encode("utf-8")
+                    ).hexdigest(),
                 }
                 for f in fragments
             ],
@@ -85,6 +92,14 @@ def main() -> int:
             f"{case['name']}: {len(encoded)} B  sha256 {case['expected_sha256'][:12]}…  "
             f"{len(fragments)} fragments"
         )
+
+    # Shard transport v5: each mixed-shape record list packs to this literal,
+    # which both runtimes must reproduce from the records alone.
+    for case in fixture["transport_cases"]:
+        packed = measure_inst_derive._pack_records(case["records"])
+        assert measure_inst_derive._unpack_records(packed) == case["records"], case["name"]
+        case["expected_packed"] = measure_inst_derive._dumps(packed)
+        print(f"{case['name']}: {len(packed['shapes'])} shapes, {packed['n']} records")
 
     FIXTURE.write_text(json.dumps(fixture, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {FIXTURE.relative_to(REPO)}")

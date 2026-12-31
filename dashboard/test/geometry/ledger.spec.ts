@@ -99,7 +99,7 @@ const NO_CONTROLS_ZERO = { controlHeights: "no segmented control or sort button 
     from the served build, never hard-coded, so it exists in whatever build
     is under test. */
 async function discoverTailFiler(ctx: BrowserContext): Promise<string | null> {
-  const res = await ctx.request.get("/institutional/data/filers/index.v4.json");
+  const res = await ctx.request.get("/institutional/data/filers/index.v5.json");
   if (!res.ok()) return null;
   const body = (await res.json()) as { routes?: Record<string, unknown> };
   const cik = Object.keys(body.routes ?? {}).sort()[0];

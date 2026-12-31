@@ -559,15 +559,16 @@ def test_parse_quarter_and_bounds():
     assert quarter_bounds("2025q4") == ("2025-10-01", "2026-01-01")  # year rollover
 
 
-# --- page ceiling: the 13(f) list has its own, the House PTR keeps 200 ------
+# --- page ceiling: the 13(f) list has its own, the House PTR keeps its own --
 #
 # The SEC Official 13(f) List is hundreds of pages (675-748 measured across
-# 2025q1-2026q2). Sharing the House PTR ceiling of 200 (3cefa58) refused every
+# 2025q1-2026q2). Sharing the House PTR ceiling, then 200 (3cefa58), refused every
 # real list, so list ingest and `make accept-m2-5` failed closed. The list keeps
 # a bound of its own; these pin both halves: real sizes pass, and the bound
 # still refuses.
 
 LARGEST_MEASURED_LIST_PAGES = 748  # data-cache/13flist/13flist2026q2.pdf
+LARGEST_MEASURED_HOUSE_PAGES = 334  # House PTR DocID 20035402, filed 2026-12-22
 
 
 def _blank_pdf(pages: int) -> bytes:
@@ -579,11 +580,11 @@ def _blank_pdf(pages: int) -> bytes:
     return out.getvalue()
 
 
-def test_the_list_ceiling_has_headroom_and_the_house_ceiling_is_unchanged():
+def test_the_list_ceiling_has_headroom_and_the_house_ceiling_stays_below_it():
     from populus.parse import house_ptr, list13f
 
     assert list13f.MAX_LIST13F_PDF_PAGES >= 2 * LARGEST_MEASURED_LIST_PAGES
-    assert house_ptr.MAX_PDF_PAGES == 200
+    assert LARGEST_MEASURED_HOUSE_PAGES <= house_ptr.MAX_PDF_PAGES < list13f.MAX_LIST13F_PDF_PAGES
 
 
 def test_a_real_sized_list_passes_the_legend_page_check():
