@@ -355,9 +355,8 @@ def test_the_module_digest_version_covers_every_artifact_projection_it_publishes
         LOGICAL_PROJECTIONS,
     )
 
-    # "2" since refinement 20260910 (R1): the serving envelope gained
-    # `serving_position_display`, so the version moved with it.
-    assert LOGICAL_PROJECTION_VERSIONS[INST_MODULE] == "3"
+    # "4": the Release file carries only the two tables the MCP server reads.
+    assert LOGICAL_PROJECTION_VERSIONS[INST_MODULE] == "4"
     assert set(LOGICAL_PROJECTIONS[INST_MODULE]) == {
         "agg_filer_registry",
         "agg_qoq_deltas",
@@ -365,6 +364,11 @@ def test_the_module_digest_version_covers_every_artifact_projection_it_publishes
         "agg_filer_concentration",
     }
     assert set(ARTIFACT_PROJECTIONS[INST_SERVING_ARTIFACT]) == {
+        "serving_filings",
+        "serving_filer_rows",
+    }
+    # A build that declared "3" published and digested all five serving tables.
+    assert set(projection_for(INST_SERVING_ARTIFACT, INST_MODULE, "3")) == {
         "serving_filings",
         "serving_filer_rows",
         "serving_issuer_holder_rows",
@@ -377,3 +381,126 @@ def test_the_module_digest_version_covers_every_artifact_projection_it_publishes
         excluded == frozenset()
         for excluded in ARTIFACT_PROJECTIONS[INST_SERVING_ARTIFACT].values()
     )
+
+
+# --- the Release file: only the two tables the MCP server reads ---------------
+
+
+def _full_and_release(tmp_path):
+    """A redacted-shape full projection from a real build's staging, and its
+    Release copy written by the production writer."""
+    from populus.publish.build import run_build
+
+    db = seed_db(tmp_path / "populus.db")
+    seed_inst(db, covered=True)
+    repo = make_repo(tmp_path)
+    report = run_build(db, repo, now=pin(), backend=LocalDirBackend(repo))
+    full = _staged_asset(repo, report.build_id, "inst_serving_full.db")
+    release = _staged_asset(repo, report.build_id, INST_SERVING_ARTIFACT)
+    return full, release
+
+
+def _dump(path, table):
+    import sqlite3
+
+    conn = sqlite3.connect(str(path))
+    try:
+        return conn.execute(f"SELECT rowid, * FROM {table} ORDER BY rowid").fetchall()
+    finally:
+        conn.close()
+
+
+def test_the_release_file_holds_exactly_the_mcp_tables_with_identical_rows(tmp_path):
+    """T1 (R1, R3, R5): two tables and the filer index, every row, NULL and rowid
+    equal to the full file, no freed page, and equal MCP detail pages."""
+    import sqlite3
+
+    from populus.mcp_server import institutional_tools as srv
+
+    full, release = _full_and_release(tmp_path)
+    conn = sqlite3.connect(str(release))
+    try:
+        objects = set(conn.execute(
+            "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"))
+        assert conn.execute("PRAGMA freelist_count").fetchone() == (0,)
+        assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    finally:
+        conn.close()
+    assert objects == {
+        ("table", "serving_filings"),
+        ("table", "serving_filer_rows"),
+        ("index", "serving_filer_rows_by_filer"),
+    }
+    assert set(srv._SERVING_REQUIRED_TABLES) == {n for t, n in objects if t == "table"}
+    for table in ("serving_filings", "serving_filer_rows"):
+        rows = _dump(release, table)
+        assert rows and rows == _dump(full, table), table
+    assert any(None in row for row in _dump(release, "serving_filer_rows")), (
+        "the fixture carries no NULL, so NULL preservation is untested")
+
+    def pages(path):
+        c = sqlite3.connect(str(path))
+        try:
+            keys = c.execute("SELECT DISTINCT cik, period FROM serving_filer_rows").fetchall()
+            return {k: c.execute(srv._SERVING_DETAIL_SQL, (*k, 1000, 0)).fetchall() for k in keys}
+        finally:
+            c.close()
+
+    assert pages(release) and pages(release) == pages(full)
+
+
+def test_the_release_writer_replaces_a_stale_or_partial_destination(tmp_path):
+    """T2 / FC1: a re-run, or a destination left by a killed copy, is replaced,
+    never appended to."""
+    from populus.inst_serving import write_release_serving_db
+
+    full, release = _full_and_release(tmp_path)
+    expected = {t: _dump(release, t) for t in ("serving_filings", "serving_filer_rows")}
+    write_release_serving_db(str(full), str(release))  # re-run over a complete file
+    assert {t: _dump(release, t) for t in expected} == expected
+    release.write_bytes(b"SQLite format 3\x00 truncated by a killed copy")
+    write_release_serving_db(str(full), str(release))
+    assert {t: _dump(release, t) for t in expected} == expected
+
+
+def test_verify_checks_a_version_3_build_under_the_five_table_projection(tmp_path):
+    """T4 (R6): a local build whose manifest declares "3" and carries the
+    five-table file still verifies; the current "4" build verifies too.
+
+    Mutation guard: dropping the version from the `run_verify` lookup digests the
+    five-table file under the two-table projection and fails the legacy case.
+    """
+    import shutil
+    import sqlite3
+
+    from populus.publish.build import run_build
+    from populus.publish.digests import logical_digest, sha256_file
+
+    db = seed_db(tmp_path / "populus.db")
+    seed_inst(db, covered=True)
+    repo = make_repo(tmp_path)
+    backend = LocalDirBackend(repo)
+    staged = run_build(db, repo, now=pin(), backend=backend)
+    full = _staged_asset(repo, staged.build_id, "inst_serving_full.db")
+    legacy = tmp_path / "legacy_full.db"
+    shutil.copyfile(full, legacy)
+    run_publish(repo, now=pin(), backend=backend)
+    assert run_verify(repo, now=pin()).ok
+
+    manifest = read_manifest(repo, staged.build_id)
+    module = manifest["modules"][INST_MODULE]
+    entry = next(e for e in module["artifacts"] if e["name"] == INST_SERVING_ARTIFACT)
+    asset = repo / "releases" / f"data-{staged.build_id}" / INST_SERVING_ARTIFACT
+    shutil.copyfile(legacy, asset)
+    conn = sqlite3.connect(str(asset))
+    try:
+        entry["logical_digest"] = logical_digest(
+            conn, projection_for(INST_SERVING_ARTIFACT, INST_MODULE, "3"))
+    finally:
+        conn.close()
+    entry["sha256"], entry["bytes"] = sha256_file(asset), asset.stat().st_size
+    module["digest_projection_version"] = "3"
+    _repoint_to_edited_manifest(repo, staged.build_id, manifest)
+
+    verify = run_verify(repo, now=pin())
+    assert verify.ok, verify.errors

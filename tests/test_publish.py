@@ -2369,6 +2369,16 @@ def test_no_machine_path_literal_is_committed_in_the_workflow():
         assert literal not in text, f"machine path literal {literal!r} committed"
 
 
+def test_both_site_steps_read_the_full_staged_serving_file():
+    """T6 (R2): the Release file lacks the site's three tables, so both site
+    steps must point the dashboard at the staged full projection."""
+    steps = {s.get("name"): s for s in _load_workflow("publish.yml")["jobs"]["publish"]["steps"]}
+    for name in ("Build site", "Post-build checks (report-only)"):
+        assert steps[name]["env"]["POPULUS_INST_SERVING_DB"] == (
+            "${{ github.workspace }}/${{ steps.stage.outputs.staging_dir }}"
+            "/assets/inst_serving_full.db"), name
+
+
 def test_scheduled_runs_additionally_require_the_supervised_validation_flag():
     """R25: a NIGHTLY needs `POPULUS_SELFHOSTED_VALIDATED == 'true'`; a
     `workflow_dispatch` is exempt, because a supervised dispatch is the only
@@ -3916,6 +3926,16 @@ def test_inst_gate_publishes_both_modules_when_covered(tmp_path):
         " artifact and every downstream boundary silently no-ops")
     assert inst_entry["logical_digest"], "the serving artifact carries no digest"
     assert inst_entry["bytes"] > 0
+    # The site reads the staged five-table file; it is never listed or released.
+    full = _staged_asset(repo, report.build_id, "inst_serving_full.db")
+    conn = connect(str(full))
+    try:
+        assert {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")} == {
+            "serving_filings", "serving_filer_rows", "serving_issuer_holder_rows",
+            "serving_activity", "serving_position_display"}
+    finally:
+        conn.close()
+    assert "inst_serving_full" not in json.dumps(manifest)
 
     run_publish(repo, now=pin(), backend=backend)
     # Journal first, then congress.db, then the inst assets (P1 order preserved).
@@ -3937,8 +3957,7 @@ def test_inst_gate_publishes_both_modules_when_covered(tmp_path):
     try:
         tables = {r[0] for r in serving.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}
-        assert {"serving_filings", "serving_filer_rows",
-                "serving_issuer_holder_rows", "serving_activity"} <= tables
+        assert tables == {"serving_filings", "serving_filer_rows"}
         assert serving.execute(
             "SELECT COUNT(*) FROM serving_filer_rows").fetchone()[0] > 0
     finally:
@@ -7102,7 +7121,7 @@ def test_w2_real_publication_reports_every_table_column(tmp_path, monkeypatch, i
         inst_db_path=snapshot if inst_input == "external" else None,
     )
     assert {path.name for path in captured} == {
-        "congress.db", "inst_agg.db", "inst_serving.db",
+        "congress.db", "inst_agg.db", "inst_serving_full.db",
     }
     rows = []
     for path, records in captured.items():
@@ -7383,7 +7402,7 @@ def test_rejected_seed_issuer_keys_are_opaque_in_real_stage(
         "seed_status": seed_status, "inst_input": inst_input,
         "union_pairs": sum(len(tickers) for tickers in found.values()), "files": files,
     }, indent=2))
-    serving = connect(str(assets / "inst_serving.db"))
+    serving = connect(str(assets / "inst_serving_full.db"))
     agg = connect(str(assets / "inst_agg.db"))
     try:
         seed = serving.execute(
@@ -7493,3 +7512,80 @@ def test_verify_reports_an_outage_that_outlasts_the_bound(monkeypatch, capsys):
     assert gh.downloads == attempts
     assert waits == list(build_module._VERIFY_RETRY_BACKOFF_SECONDS)
     assert "an outage, not a proven mismatch" in capsys.readouterr().err
+
+
+# --- R4: a Release file at or over GitHub's limit is refused before the draft ---
+
+
+_MUTATIONS = {"ensure_draft", "upload", "publish_release"}
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_finalize_refuses_a_stage_sealed_under_an_older_inst_projection(tmp_path, interrupted):
+    """F1: a pre-upgrade inst "3" stage, intact or with its manifest gone in a crashed seal, is refused untouched."""
+    db = seed_db(tmp_path / "populus.db")
+    seed_inst(db, covered=True)
+    repo = make_repo(tmp_path)
+    backend = LocalDirBackend(repo)
+    staged = stage_build(db, repo, now=pin(), backend=backend)
+    path = Path(staged.staging_dir) / "build" / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["modules"]["inst"]["digest_projection_version"] = "3"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    if interrupted:
+        path.unlink()
+    write_stage_state(staged)
+    reloaded = read_stage_state(staged.staging_dir, data_repo=repo, backend=backend)
+    with pytest.raises(PublishError, match="restage"):
+        finalize_build(reloaded)
+    assert (not path.exists()) if interrupted else json.loads(path.read_text(encoding="utf-8")) == manifest
+
+
+def test_a_serving_file_at_the_limit_is_refused_on_publish_dry_run_and_reconcile(tmp_path):
+    """T5 / FC2, FC3: `inst_serving.db` declared at exactly 2,147,483,648 bytes
+    is refused before `ensure_draft` on the dry run and the publish, and before
+    any upload when reconcile finds an existing draft."""
+    repo, build_id, _ = _inst_build(tmp_path)
+    path = _staged(repo, build_id) / "journal.json"
+    journal = json.loads(path.read_text(encoding="utf-8"))
+    manifest = json.loads(journal["artifacts"]["manifest.json"])
+    find_artifact(manifest, "inst_serving.db", module="inst")["bytes"] = 2_147_483_648
+    journal["artifacts"]["manifest.json"] = json.dumps(manifest)
+    path.write_text(json.dumps(journal), encoding="utf-8")
+    refused = rf"inst_serving\.db for data-{build_id} is 2,147,483,648 bytes, at or over GitHub's 2,147,483,648-byte limit"
+
+    backend = RecordingBackend(repo)
+    for dry_run in (True, False):
+        with pytest.raises(PublishError, match=refused):
+            run_publish(repo, now=pin(), backend=backend, dry_run=dry_run)
+    assert not _MUTATIONS & set(backend.op_names())
+    assert backend.get_release(build_id) is None
+
+    backend.ensure_draft(build_id)  # a draft left by an earlier, interrupted run
+    del backend.ops[:]
+    with pytest.raises(PublishError, match=refused):
+        reconcile_inflight(repo, now=pin(), backend=backend)
+    assert not _MUTATIONS & set(backend.op_names())
+    assert backend.get_release(build_id).assets == ()
+
+
+def test_the_journal_at_the_limit_is_refused_and_one_byte_under_publishes(tmp_path, monkeypatch):
+    """T5: the serialized journal is a Release file too; the boundary is `>=`."""
+    from populus.publish import build as build_mod
+
+    repo, build_id, _ = _inst_build(tmp_path)
+    staged = _staged(repo, build_id)
+    sizes = {n: (staged / "assets" / n).stat().st_size
+             for n in ("congress.db", "inst_agg.db", "inst_serving.db")}
+    sizes["journal.json"] = (staged / "journal.json").stat().st_size
+    largest = max(sizes, key=sizes.get)
+    backend = RecordingBackend(repo)
+    for name, limit in (("journal.json", sizes["journal.json"]), (largest, sizes[largest])):
+        monkeypatch.setattr(build_mod, "RELEASE_FILE_LIMIT", limit)
+        with pytest.raises(PublishError, match=rf"{name} for data-{build_id} is {limit:,} bytes, at or over GitHub's {limit:,}-byte limit"):
+            run_publish(repo, now=pin(), backend=backend)
+    assert not _MUTATIONS & set(backend.op_names())
+
+    monkeypatch.setattr(build_mod, "RELEASE_FILE_LIMIT", sizes[largest] + 1)
+    assert run_publish(repo, now=pin(), backend=backend).build_id == build_id
+    assert "publish_release" in backend.op_names()

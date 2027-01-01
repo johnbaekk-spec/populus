@@ -976,3 +976,24 @@ def _qoq_deltas_table(
     if schema is None:
         return None
     return f"{_quote_sqlite_identifier(schema)}.agg_qoq_deltas"
+
+
+def write_release_serving_db(full: str, dest: str) -> None:
+    """Copy the MCP server's two tables and their index from redacted `full` into a fresh `dest`."""
+    from pathlib import Path
+    tables = ("serving_filings", "serving_filer_rows")
+    Path(dest).unlink(missing_ok=True)  # a re-run or a crashed copy is replaced, never appended to
+    conn = sqlite3.connect(dest)
+    try:
+        conn.execute("ATTACH DATABASE ? AS src", (full,))
+        ddl = conn.execute(
+            "SELECT sql FROM src.sqlite_master WHERE tbl_name IN (?, ?) AND sql IS NOT NULL"
+            " ORDER BY type = 'index'", tables).fetchall()
+        with conn:
+            conn.execute("BEGIN")  # the DDL joins the copy's one transaction
+            for (sql,) in ddl:
+                conn.execute(sql)
+            for t in tables:
+                conn.execute(f"INSERT INTO main.{t} SELECT * FROM src.{t} ORDER BY rowid")  # nosec B608 -- fixed table names
+    finally:
+        conn.close()

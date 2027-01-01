@@ -559,6 +559,7 @@ jobs:
           # assets/. On an honesty-first site, claiming a deliberate withholding
           # that never happened is the worst available failure.
           POPULUS_INST_DB: ${{ github.workspace }}/${{ steps.stage.outputs.staging_dir }}/assets/inst_agg.db
+          POPULUS_INST_SERVING_DB: ${{ github.workspace }}/${{ steps.stage.outputs.staging_dir }}/assets/inst_serving_full.db
           SITE_CODE_SHA: ${{ github.sha }}
         run: |
           npm run build:bounded
@@ -652,6 +653,7 @@ jobs:
           POPULUS_DB: ${{ github.workspace }}/populus.db
           POPULUS_TICKER_MAP: ${{ github.workspace }}/data-cache/registry/company_tickers.json
           POPULUS_INST_DB: ${{ github.workspace }}/${{ steps.stage.outputs.staging_dir }}/assets/inst_agg.db
+          POPULUS_INST_SERVING_DB: ${{ github.workspace }}/${{ steps.stage.outputs.staging_dir }}/assets/inst_serving_full.db
           SITE_CODE_SHA: ${{ github.sha }}
         run: |
           set +e

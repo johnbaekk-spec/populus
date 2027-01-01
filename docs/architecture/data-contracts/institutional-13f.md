@@ -69,6 +69,14 @@ spill list: **bucketed = 13,224 files vs the 15,000 cap**, 1,776 headroom;
 per-entity sharding would be ~21,251 and breach both that cap and Cloudflare's
 20,000 limit).
 
+**Release contents *(amended 2027-01-01)*:** the Release asset `inst_serving.db` carries only
+the two tables the MCP server reads, `serving_filings` and `serving_filer_rows` with its
+`(cik, period)` index (digest projection version "4"): 1,127,927,808 bytes for the Q2+Q3 2026
+trial build, 52.5% of GitHub's 2,147,483,648-byte Release file limit, which publish refuses
+before creating a draft. The site build reads the full five-table projection, staged as
+`assets/inst_serving_full.db` and never published; once staging is cleared,
+`stage-build --inst-db` on the same 13F snapshot regenerates it.
+
 ### 3.1 Retained federated boundary *(normative, added 2026-08-01)*
 
 Live EDGAR via the §11.4 client remains the path for exactly two cases, and must be

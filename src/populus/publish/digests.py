@@ -92,22 +92,25 @@ ARTIFACT_PROJECTIONS: dict[str, dict[str, frozenset[str]]] = {
         # frozenset; it described a rule this artifact does not need.
         "serving_filings": frozenset(),
         "serving_filer_rows": frozenset(),
-        "serving_issuer_holder_rows": frozenset(),
-        "serving_activity": frozenset(),
-        # R1 (refinement 20260910): the deduplicated display relation, digested
-        # like every other serving table — derived, reproducible, no timestamp.
-        "serving_position_display": frozenset(),
     },
 }
+# inst "3" builds published all five serving tables; run_verify still checks them under that envelope.
+_INST_SERVING_V3 = {t: frozenset() for t in (
+    "serving_filings", "serving_filer_rows", "serving_issuer_holder_rows",
+    "serving_activity", "serving_position_display")}
 
 
-def projection_for(artifact_name: str, module: str) -> dict[str, frozenset[str]]:
+def projection_for(
+    artifact_name: str, module: str, version: str | None = None
+) -> dict[str, frozenset[str]]:
     """The logical projection for one artifact.
 
     Falls back to the module projection, so every pre-M2-8 caller is unchanged;
     an artifact whose schema differs from its module's primary database declares
     itself in `ARTIFACT_PROJECTIONS`.
     """
+    if artifact_name == "inst_serving.db" and version == "3":
+        return _INST_SERVING_V3
     override = ARTIFACT_PROJECTIONS.get(artifact_name)
     if override is not None:
         return override
@@ -129,10 +132,11 @@ def projection_for(artifact_name: str, module: str) -> dict[str, frozenset[str]]
 #: `serving_position_display` relation, so the serving envelope moved.
 #: `inst` → "3" (refinement 20260910, R25): `serving_filer_rows` gained the
 #: digested `issuer_key` column, so the serving envelope moved again.
+#: `inst` → "4": the Release `inst_serving.db` carries only the two tables the MCP server reads.
 #: `congress` → "3" (Senate exchange legs): `transactions` gained the digested
 #: `exchanged_ticker` column, so the congress envelope moved (as M1-E's
 #: sub-line columns moved it 1 → 2).
-LOGICAL_PROJECTION_VERSIONS = {"congress": "3", "inst": "3"}
+LOGICAL_PROJECTION_VERSIONS = {"congress": "3", "inst": "4"}
 # Back-compat aliases: the unqualified names are the congress projection v1, so
 # every existing caller that passes nothing keeps the exact same envelope.
 LOGICAL_PROJECTION_V1: dict[str, frozenset[str]] = LOGICAL_PROJECTIONS["congress"]

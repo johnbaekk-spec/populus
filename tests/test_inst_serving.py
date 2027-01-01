@@ -526,26 +526,36 @@ def test_write_serving_db_emits_exactly_the_projected_tables(tmp_path):
     """
     import sqlite3
 
-    from populus.inst_serving import write_serving_db
-    from populus.publish.digests import ARTIFACT_PROJECTIONS
+    from populus.inst_serving import write_release_serving_db, write_serving_db
+    from populus.publish.digests import ARTIFACT_PROJECTIONS, projection_for
 
     conn = _fresh(tmp_path, "t8emit.db")
     _seed_affiliate_pair(conn)
     conn.commit()
     proj = build_serving_projection(conn, periods=("2026-03-31",))
 
+    full = tmp_path / "inst_serving_full.db"
+    write_serving_db(proj, str(full), source_conn=conn)
     dest = tmp_path / "inst_serving.db"
-    write_serving_db(proj, str(dest), source_conn=conn)
-    out = sqlite3.connect(str(dest))
-    written = {r[0] for r in out.execute(
-        "SELECT name FROM sqlite_master WHERE type='table'"
-        " AND name NOT LIKE 'sqlite_%'")}
+    write_release_serving_db(str(full), str(dest))
 
+    def tables(path):
+        out = sqlite3.connect(str(path))
+        try:
+            return {r[0] for r in out.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+                " AND name NOT LIKE 'sqlite_%'")}
+        finally:
+            out.close()
+
+    # The Release file is what is digested; the full file keeps all five tables.
+    written = tables(dest)
     projected = set(ARTIFACT_PROJECTIONS["inst_serving.db"])
     assert written == projected, (
         "the artifact's tables and its digest projection have diverged —"
         f" produced-but-undigested: {sorted(written - projected)};"
         f" digested-but-unproduced: {sorted(projected - written)}")
+    assert tables(full) == set(projection_for("inst_serving.db", "inst", "3"))
 
 
 def test_logical_digest_is_computable_and_stable_over_the_artifact(tmp_path):
