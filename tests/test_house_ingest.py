@@ -492,6 +492,50 @@ def test_discovery_failure_never_reports_success(
     assert "FAILED" in house.format_summary(report)
 
 
+@pytest.mark.parametrize(
+    "new_year,old_year,years,stored,ok",
+    [
+        (404, 200, [2026, 2025], None, True),  # 1 January: no index yet
+        (503, 200, [2026, 2025], None, False),  # any other status still fails
+        (404, 404, [2026, 2025], None, False),  # the previous year is never excused
+        (404, 200, [2026], None, False),  # outside the January window
+        (404, 200, [2026, 2025], 2026, False),  # the index existed before
+        # Dated 2026 but listed in the 2025 index, as real indexes do.
+        (404, 200, [2026, 2025], 2025, True),
+    ],
+)
+def test_new_year_index_404_is_excused_only_until_first_published(
+    tmp_path, initialized_db, new_year, old_year, years, stored, ok
+):
+    if stored is not None:
+        initialized_db.execute(
+            "INSERT INTO filings (filing_id, chamber, filer_name_raw, filing_kind,"
+            " filed_date, doc_url, parse_status, source, ingested_at)"
+            " VALUES ('house:1', 'house', 'X', 'ptr', '2026-01-02', ?, 'parsed',"
+            " 'house-clerk', 'now')",
+            (house.DOC_URL_TEMPLATE.format(year=stored, doc_id="1"),),
+        )
+    transport = FakeTransport()
+    clock = FakeClock()
+    transport.route(INDEX_URL, _resp(new_year))
+    transport.route(
+        house.INDEX_URL_TEMPLATE.format(year=2025),
+        _resp(old_year, _custom_zip([("2025FD.xml", _index_xml(2025, []))])),
+    )
+    report = _run(
+        initialized_db,
+        raw_root=tmp_path / "raw",
+        transport=transport,
+        sleep=clock.sleep,
+        monotonic=clock.monotonic,
+        years=years,
+    )
+    assert report.ok is ok
+    if ok:
+        summary = house.format_summary(report)
+        assert "house 2026 | index not published yet (HTTP 404)" in summary
+
+
 def test_cli_exits_one_on_live_discovery_failure(tmp_path, monkeypatch):
     import time as time_module
 

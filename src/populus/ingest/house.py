@@ -447,6 +447,7 @@ def discover(
     raw_root: Path | None = None,
     fetcher: _PoliteFetcher | None = None,
     cache_dir: Path | None = None,
+    may_be_unpublished: bool = False,
 ) -> DiscoverResult:
     """Obtain the year's PTR index: live conditional-GET or cache read.
 
@@ -460,7 +461,9 @@ def discover(
     whereas every live-discovery miss — non-200, retry exhaustion, 304 with
     no archived XML, an unreadable ZIP, or a ZIP carrying no XML member — is
     a **failure** (``failed=True``). A failed discovery yields no
-    reconciliation, so the run must never report success on it.
+    reconciliation, so the run must never report success on it. The one
+    exception is a 404 when the caller sets ``may_be_unpublished``: the Clerk
+    creates a new year's index only some time after 1 January.
     """
     if cache_dir is not None:
         xml_path = Path(cache_dir) / f"{year}FD.xml"
@@ -495,6 +498,13 @@ def discover(
             return _index_entries(xml_path.read_bytes(), year)
         return _discovery_failure(
             f"index unchanged (HTTP 304) but no archived {xml_path.name}"
+        )
+    if response.status_code == 404 and may_be_unpublished:
+        return DiscoverResult(
+            docids=(),
+            entries={},
+            dup_docids=0,
+            note="index not published yet (HTTP 404)",
         )
     if response.status_code != 200:
         return _discovery_failure(f"index fetch failed (HTTP {response.status_code})")
@@ -757,8 +767,8 @@ class IngestReport:
 
     @property
     def ok(self) -> bool:
-        """Success means every year discovered, every index DocID
-        accepted and reconciled, and none failed.
+        """Success means every published year index discovered, every index
+        DocID accepted and reconciled, and none failed.
 
         A year whose discovery failed produces no reconciliation at all, so
         counting only failed/unaccounted DocIDs would report success for a
@@ -849,6 +859,17 @@ def run_house_ingest(
                 fetcher=fetcher,
                 cache_dir=Path(cache_dir) if cache_dir is not None else None,
                 now=now,
+                # January window only, and only until a filing from this year's
+                # index is stored: after that, a 404 is a failure. Keyed on the
+                # document URL, because an index also lists filings dated in the
+                # following year.
+                may_be_unpublished=year - 1 in years
+                and conn.execute(
+                    "SELECT 1 FROM filings WHERE source = 'house-clerk'"
+                    " AND doc_url LIKE ? LIMIT 1",
+                    (DOC_URL_TEMPLATE.format(year=year, doc_id="%"),),
+                ).fetchone()
+                is None,
             )
     except BaseException:
         # The instrumentation is finalized on EVERY exit path, exactly like the
@@ -886,11 +907,16 @@ def _ingest_year(
     fetcher: _PoliteFetcher | None,
     cache_dir: Path | None,
     now: Callable[[], str],
+    may_be_unpublished: bool,
 ) -> None:
     """Discover + process one year, mutating *year_report* as work commits."""
     year = year_report.year
     discovered = discover(
-        year=year, raw_root=raw_root, fetcher=fetcher, cache_dir=cache_dir
+        year=year,
+        raw_root=raw_root,
+        fetcher=fetcher,
+        cache_dir=cache_dir,
+        may_be_unpublished=may_be_unpublished,
     )
     year_report.note = discovered.note
     year_report.discovery_failed = discovered.failed
