@@ -59,6 +59,7 @@ from populus.inst_serving import (
     PUBLISHED_PERIODS_NOTABLE,
     build_serving_projection,
     publication_periods,
+    write_release_serving_db,
     write_serving_db,
 )
 from populus.load import ensure_transaction_columns
@@ -1455,16 +1456,19 @@ def _derive_inst_module_in_materialized_scope(
         if end_read_txn is not None:
             end_read_txn()
         source.execute("DETACH DATABASE inst_agg")
+    # The site build reads the full file; the Release carries only the MCP tables (GitHub's 2 GiB cap).
+    full_serving_path = inst_serving_path.with_name("inst_serving_full.db")
     write_serving_db(
         serving_projection,
-        str(inst_serving_path),
+        str(full_serving_path),
         source_conn=source,
     )
     derived["inst_redaction"] = {
         **redaction_plan.summary(),
         "inst_agg_rows": apply_cusip_redaction(redaction_plan, inst_agg_path),
-        "inst_serving_rows": apply_cusip_redaction(redaction_plan, inst_serving_path),
+        "inst_serving_rows": apply_cusip_redaction(redaction_plan, full_serving_path),
     }
+    write_release_serving_db(str(full_serving_path), str(inst_serving_path))
     agg_conn = connect(str(inst_agg_path))
     try:
         derived["inst_logical"] = logical_digest(
@@ -1707,6 +1711,7 @@ def _complete_build(
     conflict = _committed_build_conflict(data_repo, build_id, journal)
     if conflict is not None:
         raise PublishError(conflict)
+    _refuse_oversized_release_files(build_id, journal_bytes, journal)
     # The extra-module asset preflight must run here too: reconciliation reaches
     # this point WITHOUT _preflight, so without it a resumed publish could upload
     # the journal and congress.db before discovering a missing/corrupt staged
@@ -2474,6 +2479,10 @@ def finalize_build(
     state = staged._state
     if state is None:  # pragma: no cover — constructed only by stage_build
         raise PublishError("staged build carries no state to finalize")
+    staged_path = state["build_dir"] / "manifest.json"  # absent after a crashed final seal
+    if state["inst_logical"] is not None and (not staged_path.exists() or json.loads(staged_path.read_text("utf-8"))[
+            "modules"].get(INST_MODULE, {}).get("digest_projection_version") != LOGICAL_PROJECTION_VERSIONS[INST_MODULE]):
+        raise PublishError("the staged inst module is missing or predates this publisher's digest projection; restage the build")
 
     if site_file_count is not None:
         if site_file_count <= 0:
@@ -3051,6 +3060,24 @@ class PublishReport:
     reconciled: tuple[str, ...] = ()
 
 
+RELEASE_FILE_LIMIT = 2_147_483_648  # GitHub answers HTTP 422 for a Release file this size or larger
+
+
+def _refuse_oversized_release_files(build_id: str, journal_bytes: bytes, journal: dict) -> None:
+    manifest = journal_manifest(journal)
+    sizes = {JOURNAL_ASSET: len(journal_bytes), DB_ARTIFACT: journal["db"]["bytes"]}
+    for module_name in manifest.get("modules", {}):
+        for db_name in module_db_artifacts(module_name):
+            entry = find_artifact(manifest, db_name, module=module_name)
+            sizes[db_name] = entry["bytes"] if entry else 0
+    for name, size in sizes.items():
+        if size >= RELEASE_FILE_LIMIT:
+            raise PublishError(
+                f"Release file {name} for data-{build_id} is {size:,} bytes, at or over"
+                f" GitHub's {RELEASE_FILE_LIMIT:,}-byte limit — refusing before any release change"
+            )
+
+
 def _preflight_module_assets(
     data_repo: Path, build_id: str, journal: dict, backend: ReleaseBackend
 ) -> None:
@@ -3117,6 +3144,7 @@ def _preflight(
 ) -> None:
     """Verify every immutable target BEFORE the first write."""
     journal = journal_load(journal_bytes)  # refuses partial builds
+    _refuse_oversized_release_files(build_id, journal_bytes, journal)
     # A symlinked builds/<build_id> would redirect materialize writes
     # outside the data repo — refuse here, before any draft/upload/publish.
     escape = _build_dir_escape_error(Path(data_repo) / "builds", build_id)
@@ -3611,6 +3639,7 @@ def run_verify(
         # `== db_artifact` comparison verifies the aggregate and silently skips
         # the serving projection.
         db_artifacts = set(module_db_artifacts(module_name))
+        version = manifest["modules"][module_name].get("digest_projection_version")
         for entry in manifest["modules"][module_name]["artifacts"]:
             name = entry["name"]
             if entry.get("path") is not None:
@@ -3637,7 +3666,7 @@ def run_verify(
                         _verify_local_db_artifact(
                             artifact_file,
                             entry,
-                            projection=projection_for(name, module_name),
+                            projection=projection_for(name, module_name, version),
                             label=name,
                         )
                     )

@@ -129,6 +129,14 @@ uploads them from the staged `assets/` directory in the exact order
 journal-first / publish-release / pointer-last order is unchanged) and before
 `publish_release`.
 
+The Release `inst_serving.db` holds only the MCP tables (`serving_filings`, `serving_filer_rows`).
+The site build reads the full projection staged beside it as `assets/inst_serving_full.db`, which
+is never uploaded. Publish clears staging, so a site rebuild or post-build reproduction first
+regenerates it with `stage-build --inst-db` on the same 13F snapshot and sets
+`POPULUS_INST_SERVING_DB` to it. A Release file (journal, `congress.db` or a module database) of
+2,147,483,648 bytes or more is refused before the draft is created; its sealed `.staging/<build_id>/`
+stays and is selected again by the next run, so remove it as well before restaging.
+
 Crash boundaries for an inst-bearing build:
 
 - **Before the journal** — same as the pre-draft boundary above: nothing durable

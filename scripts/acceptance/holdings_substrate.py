@@ -102,6 +102,7 @@ def main() -> int:  # noqa: PLR0915 - a linear acceptance script, deliberately f
     from populus.inst_serving import (
         build_serving_projection,
         publication_periods,
+        write_release_serving_db,
         write_serving_db,
     )
     from populus.publish.digests import (
@@ -147,8 +148,10 @@ def main() -> int:  # noqa: PLR0915 - a linear acceptance script, deliberately f
     )
 
     # --- 2. the artifact -----------------------------------------------------
+    full = tmp / "inst_serving_full.db"
+    write_serving_db(proj, str(full), source_conn=conn)
     dest = tmp / INST_SERVING_ARTIFACT
-    write_serving_db(proj, str(dest), source_conn=conn)
+    write_release_serving_db(str(full), str(dest))
     check(dest.is_file(), f"artifact emitted: {dest.name} ({dest.stat().st_size:,} B)",
           "the serving artifact was not written")
 
@@ -223,7 +226,7 @@ def main() -> int:  # noqa: PLR0915 - a linear acceptance script, deliberately f
     # Everything above this line passed for an entire increment while nothing in
     # `src/populus/publish/` referenced the producer at all.
     build_src = (ROOT / "src" / "populus" / "publish" / "build.py").read_text("utf-8")
-    check("write_serving_db(" in build_src,
+    check("write_serving_db(" in build_src and "write_release_serving_db(" in build_src,
           "publish/build.py calls write_serving_db — the artifact has a producer",
           "NOTHING in publish/build.py produces inst_serving.db: the manifest entry,"
           " digest, six threaded boundaries and both consumers are dead code")
@@ -234,7 +237,7 @@ def main() -> int:  # noqa: PLR0915 - a linear acceptance script, deliberately f
 
     # --- 5. producer/consumer seam ------------------------------------------
     try:
-        from populus.mcp_server import server as mcp
+        from populus.mcp_server import institutional_tools as mcp
         required = set(getattr(mcp, "_SERVING_REQUIRED_TABLES", ()) or ())
         check(bool(required) and required <= tables,
               f"MCP's required tables are all produced: {sorted(required)}",
@@ -351,7 +354,8 @@ def main() -> int:  # noqa: PLR0915 - a linear acceptance script, deliberately f
           f" {fabricated}")
 
     # --- 7. the producer/consumer COLUMN contract (inverted; see module docs) -
-    activity_cols = {r[1] for r in out.execute("PRAGMA table_info(serving_activity)")}
+    full_out = sqlite3.connect(str(full))  # the site's activity table is only in the full file
+    activity_cols = {r[1] for r in full_out.execute("PRAGMA table_info(serving_activity)")}
     loader = ROOT / "dashboard" / "src" / "lib" / "activity.ts"
     if loader.is_file():
         text = loader.read_text(encoding="utf-8")
