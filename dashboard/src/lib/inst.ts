@@ -229,6 +229,7 @@ export function loadInstitutional(
     }));
 
     const deltasByCik = new Map<string, QoqDeltaRow[]>();
+    // Streamed: `.all()` holds every raw row beside its copy and exhausts the build heap.
     for (const r of db
       .prepare(
         `SELECT cik, position_key, put_call, curr_period, prev_period, change_kind,
@@ -237,7 +238,7 @@ export function loadInstitutional(
          FROM agg_qoq_deltas
          ORDER BY cik, curr_period, position_key, put_call, ssh_prnamt_type`,
       )
-      .all() as Record<string, unknown>[]) {
+      .iterate() as Iterable<Record<string, unknown>>) {
       const row: QoqDeltaRow = {
         cik: String(r.cik),
         position_key: String(r.position_key),
@@ -639,7 +640,7 @@ function enrichDeltasWithDisplay(deltasByCik: Map<string, QoqDeltaRow[]>): void 
     const display = new Map<string, { issuer_key: string | null; issuer_name: string; title_of_class: string | null }>();
     for (const r of serving
       .prepare(`SELECT cik, period, position_key, issuer_key, issuer_name, title_of_class FROM serving_position_display`)
-      .all() as Record<string, unknown>[]) {
+      .iterate() as Iterable<Record<string, unknown>>) {
       display.set(`${String(r.cik)}|${String(r.period)}|${String(r.position_key)}`, {
         issuer_key: r.issuer_key == null ? null : String(r.issuer_key),
         issuer_name: String(r.issuer_name),
