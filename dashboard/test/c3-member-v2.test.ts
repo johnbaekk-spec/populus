@@ -15,8 +15,11 @@ import {
   type SectorResolution,
   type MemberEntity,
 } from "../src/lib/derive.ts";
-import { memberV2Sections, NON_ALLEGATION_CAVEAT, type BuildStamps, type MemberV2Deps } from "../src/lib/ui/index.ts";
+import { memberBody, memberV2Sections, NON_ALLEGATION_CAVEAT, type BuildStamps, type MemberV2Deps } from "../src/lib/ui/index.ts";
+import { memberPayloadJson, type BuildData } from "../src/lib/data.ts";
+import { runEntityDriver } from "../src/scripts/entity-client.ts";
 import type { TxnRow, RenderCtx } from "../src/lib/format.ts";
+import { domOf, visibleText } from "./lib/ledger-dom.ts";
 
 const stamps: BuildStamps = { buildId: "t.1", generatedAt: "2026-08-12 00:00 UTC", generatedAtDate: "2026-08-12" };
 const ctx: RenderCtx = {};
@@ -204,4 +207,38 @@ test("CODE-REVIEW F1: the net-flow table's ·§ markers still carry their clause
   assert.ok(html.includes(clause), "the § clause is reachable from the columns that carry the mark");
   assert.match(html, /class="note-pop"/, "and it lives in the note channel");
   assert.ok(!html.includes('href="#member-footnotes"'), "no link into the deleted footnote block survives");
+});
+
+/* ---------- R2 (2027-01-02): a departed member's header reads former ---------- */
+
+const subline = (html: string) => visibleText(domOf(html).querySelector(".entity-subline")!);
+const withCommittees: MemberV2Deps = {
+  resolveSector: null,
+  sectorMeta: null,
+  committees: { memberships, windowFrom: "2025-01-03", windowTo: "2026-08-12", jurisdictionByCommittee: new Map(), mappingVersion: "1", snapshotDate: "2026-08-12" },
+};
+
+test("R2: a former member's header says former with the years served, never since, and no current committees", () => {
+  const sitting = subline(memberBody(member([txn()]), stamps, ctx, 0, withCommittees));
+  assert.equal(sitting, "R–OK · U.S. Senate · since 2015 · House Agriculture Chair", "control: a sitting member");
+  const former = { ...member([txn()]), servingSince: "2013", formerEnd: "2026" };
+  assert.equal(subline(memberBody(former, stamps, ctx, 0, withCommittees)), "R–OK · Former member of Congress · 2013–2026");
+  assert.equal(subline(memberBody({ ...former, servingSince: "2026" }, stamps, ctx)), "R–OK · Former member of Congress · 2026", "one year, not 2026–2026");
+});
+
+test("R2: the /e/ client-rendered header matches the prerendered one for a former member", async () => {
+  const m = { ...member([txn()]), servingSince: "2013", formerEnd: "2026" };
+  const build = { membersByKey: new Map([[m.bioguide, m]]), ...stamps, stats: {} } as unknown as BuildData;
+  let html = "";
+  const handle = runEntityDriver({
+    search: `?k=m:${m.bioguide}`,
+    fetchJson: async () => ({ kind: "http", status: 200, body: JSON.parse(memberPayloadJson(build, m.bioguide)!) }),
+    render: (h) => (html = h),
+    setTitle: () => {},
+    schedule: () => () => {},
+  });
+  for (let i = 0; i < 20 && handle.state() !== "body"; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(handle.state(), "body");
+  assert.equal(subline(html), subline(memberBody(m, stamps, ctx)));
+  assert.match(subline(html), /Former member of Congress · 2013–2026/);
 });

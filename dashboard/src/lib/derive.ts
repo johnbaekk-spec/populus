@@ -7,7 +7,7 @@
    sumRanges, S4 taxonomy, ticker→issuer mapping, institutional time stamp)
    and dashboard/docs/pagination-and-counts.md (reused unchanged). */
 
-import { fmtCik, kindWord, pathSafeTicker } from "./format.ts";
+import { affText, fmtCik, isCanonicalDate, kindWord, pathSafeTicker } from "./format.ts";
 // Deliberate module cycle with holdings.ts (function declarations only, used
 // at call time — safe under ESM): the ONE filer-href primitive lives there.
 import { filerHref } from "./holdings.ts";
@@ -34,6 +34,7 @@ export interface MemberMeta {
   district: string | null;
   chamber: "house" | "senate";
   servingSince: string | null; // earliest term start year, from `terms`
+  formerEnd?: string; // the year a departed member left Congress (R3); absent while serving
   filingCount: number; // distinct default filings incl. paper
 }
 
@@ -81,25 +82,37 @@ export function groupEntities(
   return { members, tickers };
 }
 
-/** Earliest term-start year from the members table's `terms` JSON; malformed
-    input yields null (rendered as absence), never a guessed year. */
-export function servingSince(termsJson: string | null): string | null {
-  if (!termsJson) return null;
+/** The members table's `terms` JSON as {start, end} dates; null when it is
+    missing or malformed, or any term lacks a canonical start and end, or
+    starts after it ends —
+    rendered as absence, never a guessed year. */
+export function parseTerms(termsJson: string | null): { start: string; end: string }[] | null {
   let terms: unknown;
   try {
-    terms = JSON.parse(termsJson);
+    terms = JSON.parse(termsJson ?? "");
   } catch {
     return null;
   }
-  if (!Array.isArray(terms)) return null;
-  let min: string | null = null;
-  for (const t of terms) {
-    const start = (t as { start?: unknown })?.start;
-    if (typeof start !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(start)) continue;
-    const y = start.slice(0, 4);
-    if (min === null || y < min) min = y;
-  }
-  return min;
+  if (!Array.isArray(terms) || terms.length === 0) return null;
+  const out = terms.map((t) => ({ start: (t as { start?: unknown })?.start, end: (t as { end?: unknown })?.end }));
+  return out.every((t) => isCanonicalDate(t.start) && isCanonicalDate(t.end) && t.start <= t.end) ? (out as { start: string; end: string }[]) : null;
+}
+
+/** Earliest term-start year. */
+export function servingSince(terms: { start: string }[] | null): string | null {
+  return terms ? terms.reduce((m, t) => (t.start < m ? t.start : m), terms[0]!.start).slice(0, 4) : null;
+}
+
+/** R3: the year a member left Congress, when their latest term ended before
+    `asOf` (the build's generatedAtDate, never the wall clock). A scheduled
+    expiry (`YYYY-01-03`) counts only once some term in the table starts on or
+    after it (`newestStart`), so a build before the new terms load labels
+    nobody former. */
+export function formerEndYear(terms: { end: string }[] | null, asOf: string, newestStart: string): string | null {
+  if (!terms) return null;
+  const end = terms.reduce((e, t) => (t.end > e ? t.end : e), "");
+  if (end >= asOf || (end.endsWith("-01-03") && newestStart < end)) return null;
+  return end.slice(0, 4);
 }
 
 /* ---------- typed sumRanges (G1, spec §2) ---------- */
@@ -1867,15 +1880,11 @@ export function bioguideProfileUrl(bioguide: string): string {
 
 /* ---------- misc shared text ---------- */
 
-export function affTextOf(m: Pick<MemberEntity, "party" | "state" | "district" | "chamber">): string {
-  if (!m.party && !m.state) return "—";
-  const p = m.party || "?";
-  if (!m.state) return p;
-  if (m.chamber === "house" && m.district != null && m.district !== "") {
-    const d = m.district === "0" ? "AL" : /^[1-9][0-9]*$/.test(m.district) ? m.district : null;
-    if (d !== null) return `${p}–${m.state}-${d}`;
-  }
-  return `${p}–${m.state}`;
+/** A departed member's entity reads "Former · R–OK" (R2), status first so an
+    ellipsis can only cut the affiliation; only a MemberEntity carries
+    `formerEnd`, so trade rows keep their as-filed text (R4). */
+export function affTextOf(m: Pick<MemberEntity, "party" | "state" | "district" | "chamber" | "formerEnd">): string {
+  return (m.formerEnd ? "Former · " : "") + affText(m);
 }
 
 export function escAttr(s: string): string {

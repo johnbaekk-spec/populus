@@ -213,6 +213,14 @@ test("DV28 R3/R5: a member chip shows the name and its affiliation, a fund chip 
   assert.match(tips[0]!.textContent, /editorial pick of widely followed names, not a ranking or recommendation/);
 });
 
+test("R2 (2027-01-02): a departed member's chip reads former; a sitting member's does not", () => {
+  const members = popMembers();
+  members[5] = popMember(HOME_POPULAR.members[5], 5, { name: "Markwayne Mullin", party: "R", state: "OK", formerEnd: "2026" });
+  const chips = domOf(popularHtml(members)).querySelectorAll("a.home-chip").map((a) => visibleText(a));
+  assert.equal(chips[5], "Markwayne Mullin Former · R–OK");
+  assert.equal(chips[4], "Pop Member 4 D–CA");
+});
+
 test("DV28 R4: an unjoined ID, a stale member, a fund with no person or no closed-quarter report are left out; empty groups and an empty band render nothing", () => {
   const hrefs = (html: string, label: string) => popGroup(html, label)?.querySelectorAll("a").map((a) => a.getAttribute("href")) ?? null;
   // the window's edge: one day before 2025-10-29 is out, the start date is in

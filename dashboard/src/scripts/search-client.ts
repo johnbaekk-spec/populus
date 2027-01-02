@@ -77,6 +77,24 @@ export function renderPreQuery(index: SearchIndex | null): string {
   );
 }
 
+/** Enter (R1): the highlighted hit's href, else the first hit's. While the
+    index loads the press waits for it, and is dropped when the download fails
+    (`load` resolves null) or the query was edited meanwhile (`now` returns
+    null). An empty query or an IME composition opens nothing. */
+export async function enterHref(
+  ev: { isComposing: boolean },
+  q: string,
+  load: () => Promise<SearchIndex | null>,
+  now: () => { active: number } | null,
+): Promise<string | null> {
+  if (ev.isComposing || !q) return null;
+  const index = await load();
+  const cur = now();
+  if (!index || !cur) return null;
+  const hits = searchQuery(index, q);
+  return (hits[cur.active] ?? hits[0])?.href ?? null;
+}
+
 /* ---------- the hero's search launcher (launch M2, LD17, DV14) ---------- */
 
 /** The narrow surface `launchSearch` touches, declared structurally so the
@@ -134,24 +152,26 @@ export function initSearch(): void {
   initSearchLaunchers();
 
   let index: SearchIndex | null = null;
-  let loadPromise: Promise<void> | null = null;
+  let loadPromise: Promise<SearchIndex | null> | null = null;
   let hits: SearchHit[] = [];
   let active = -1;
+  let edits = 0; // every query edit cancels a pending Enter, even one later undone (R1)
 
-  function loadIndex(): Promise<void> {
+  function loadIndex(): Promise<SearchIndex | null> {
     loadPromise ??= fetch(SEARCH_INDEX_PATH)
       .then((r) => {
         if (!r.ok) throw new Error(`search index fetch failed: ${r.status}`);
         return r.json();
       })
       .then((d) => {
-        if (searchIndexValid(d)) index = d;
-        else throw new Error("search index shape unexpected");
+        if (searchIndexValid(d)) return (index = d);
+        throw new Error("search index shape unexpected");
       })
       .catch(() => {
         loadPromise = null;
         if (list)
           list.innerHTML = `<div class="search-empty">The search index failed to download — <a href="${SEARCH_INDEX_PATH}">open it raw ↗</a> or try again.</div>`;
+        return null;
       });
     return loadPromise;
   }
@@ -177,7 +197,7 @@ export function initSearch(): void {
     }
     if (!index) {
       list!.innerHTML = `<div class="search-empty">loading the index…</div>`;
-      void loadIndex().then(apply);
+      void loadIndex().then((i) => i && apply());
       return;
     }
     hits = searchQuery(index, q);
@@ -188,11 +208,12 @@ export function initSearch(): void {
   }
 
   input.addEventListener("focus", () => {
-    void loadIndex().then(apply);
+    void loadIndex().then((i) => i && apply());
     apply();
     open();
   });
   input.addEventListener("input", () => {
+    edits++;
     active = -1;
     apply();
     open();
@@ -213,9 +234,15 @@ export function initSearch(): void {
       input.setAttribute("aria-activedescendant", optionId(active));
       return;
     }
-    if (ev.key === "Enter" && active >= 0 && hits[active]) {
-      ev.preventDefault();
-      window.location.href = hits[active]!.href;
+    if (ev.key === "Enter") {
+      // Safari reports the composition-committing Enter as keyCode 229 with isComposing false
+      const composing = { isComposing: ev.isComposing || ev.keyCode === 229 };
+      // Enter never starts a download: it waits on the one in flight, or on nothing after a failure
+      const loaded = () => loadPromise ?? Promise.resolve(index);
+      const at = edits;
+      void enterHref(composing, input.value.trim(), loaded, () => (edits === at ? { active } : null)).then((href) => {
+        if (href) window.location.href = href;
+      });
     }
   });
 

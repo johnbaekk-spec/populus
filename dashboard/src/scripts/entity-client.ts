@@ -304,6 +304,7 @@ export function runEntityDriver(deps: DriverDeps): DriverHandle {
               district: meta.district == null ? null : String(meta.district),
               chamber: meta.chamber === "senate" ? "senate" : "house",
               servingSince: meta.servingSince == null ? null : String(meta.servingSince),
+              formerEnd: meta.formerEnd == null ? undefined : String(meta.formerEnd),
               filingCount: Number(meta.filingCount ?? 0),
               txns: payload.t.map(txnFromArray),
               paper: payload.p.map(paperFromArray),
