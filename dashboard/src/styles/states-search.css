@@ -125,6 +125,8 @@
 }
 @media (min-width: 721px) and (max-width: 1080px) {
   .masthead-search-first .site-search { width: 170px; }
+  /* R2: a 170px panel ellipsizes "Former" out of a long name's subtitle (S000244) */
+  .masthead-search-first .search-panel { left: auto; width: 230px; }
 }
 .site-search { position: relative; }
 .search-kbd {

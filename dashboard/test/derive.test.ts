@@ -22,6 +22,9 @@ import {
   topTickers,
   membersDisclosing,
   servingSince,
+  parseTerms,
+  formerEndYear,
+  affTextOf,
   qoqPresentation,
   filingWindow,
   parseEntityKey,
@@ -235,14 +238,46 @@ test("membersDisclosing: counts are filed transactions, never netted", () => {
 });
 
 test("servingSince: earliest term start; malformed terms yield null, never a guess", () => {
-  assert.equal(
-    servingSince('[{"start":"1987-01-06","end":"1989-01-03"},{"start":"1991-01-03"}]'),
-    "1987",
+  const since = (json: string | null) => servingSince(parseTerms(json));
+  assert.equal(since('[{"start":"1991-01-03","end":"1993-01-03"},{"start":"1987-01-06","end":"1989-01-03"}]'), "1987");
+  assert.equal(since(null), null);
+  assert.equal(since("not json"), null);
+  assert.equal(since('{"start":"1987-01-06"}'), null, "non-array shape");
+  assert.equal(since("[]"), null, "no terms");
+  assert.equal(since('[{"start":"87-1-6","end":"1989-01-03"}]'), null, "a malformed start");
+  // Shared with the former judgement (R3), so one incomplete term voids the
+  // whole record rather than being skipped (0 of 12,770 seed rows, 2026-10-28).
+  assert.equal(since('[{"start":"1987-01-06","end":"1989-01-03"},{"start":"1991-01-03"}]'), null, "a term with no end");
+  assert.equal(since('[{"start":"1987-02-30","end":"1989-01-03"}]'), null, "not a real date");
+  assert.equal(since('[{"start":"1987-01-06","end":"1989-01-03"},{"start":"2027-01-03","end":"2026-03-23"}]'), null, "a term that starts after it ends");
+});
+
+test("R3 formerEndYear: latest term end before the build date, with the January 3 rollover rule", () => {
+  // M001190 (Mullin), as seeded: House 2013-2023, Senate until a resignation on 2026-03-23
+  const mullin = parseTerms(
+    '[{"type":"rep","start":"2013-01-03","end":"2015-01-03"},{"type":"sen","start":"2023-01-03","end":"2026-03-23"}]',
   );
-  assert.equal(servingSince(null), null);
-  assert.equal(servingSince("not json"), null);
-  assert.equal(servingSince('{"start":"1987-01-06"}'), null, "non-array shape");
-  assert.equal(servingSince('[{"start":"87-1-6"}]'), null, "malformed dates are skipped");
+  assert.equal(formerEndYear(mullin, "2027-01-02", "2026-09-02"), "2026");
+  assert.equal(formerEndYear(mullin, "2026-03-23", "2026-09-02"), null, "still serving on the end date itself");
+  // a scheduled expiry counts only once some term (any member's, filer or not) starts on or after it
+  const expiring = parseTerms('[{"start":"2025-01-03","end":"2027-01-03"}]');
+  assert.equal(formerEndYear(expiring, "2027-01-02", "2026-09-02"), null, "before the expiry");
+  assert.equal(formerEndYear(expiring, "2027-01-10", "2026-09-02"), null, "after it, but the new terms are not in the seed yet");
+  assert.equal(formerEndYear(expiring, "2027-01-10", "2027-01-03"), "2027", "a successor's term has started");
+  assert.equal(formerEndYear(parseTerms('[{"start":"2017-01-03","end":"2019-01-03"},{"start":"2025-01-03","end":"2027-01-03"}]'), "2027-01-10", "2026-09-02"), null, "the LATEST end decides, not the first");
+  assert.equal(formerEndYear(null, "2027-01-02", "2026-09-02"), null, "missing or malformed terms: not labelled");
+  // a backwards term (start 2027-01-03, end 2026-03-23) is malformed, so neither labels its member
+  // nor contributes its start to the table-wide newest start that releases the January 3 rollover
+  const backwards = parseTerms('[{"start":"2027-01-03","end":"2026-03-23"}]');
+  assert.equal(formerEndYear(backwards, "2027-01-10", "2027-01-03"), null);
+  const newest = [backwards, parseTerms('[{"start":"2026-09-02","end":"2027-01-03"}]')].flatMap((t) => t ?? []).reduce((n, t) => (t.start > n ? t.start : n), "");
+  assert.equal(formerEndYear(expiring, "2027-01-10", newest), null, "the backwards start does not roll every pending expiry over");
+});
+
+test("R2/R4 affTextOf: a member entity with formerEnd reads former; as-filed rows never do", () => {
+  const who = { party: "R", state: "OK", district: null, chamber: "senate" as const };
+  assert.equal(affTextOf({ ...who, formerEnd: "2026" }), "Former · R–OK", "status first, so an ellipsis cuts only the affiliation");
+  assert.equal(affTextOf(who), "R–OK", "trade rows and ticker lists carry no formerEnd");
 });
 
 /* ---------- QoQ presentation mapping (Locked #8 — the full table) ---------- */

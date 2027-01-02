@@ -35,6 +35,8 @@ import {
   buildSearchIndex,
   budgetWalk,
   servingSince,
+  parseTerms,
+  formerEndYear,
   affTextOf,
   resolveTicker,
   tickerDataKey,
@@ -699,6 +701,7 @@ function loadRows(dbPath: string): {
   txns: TxnRow[];
   paper: PaperRow[];
   memberMeta: Map<string, MemberDbMeta>;
+  newestTermStart: string;
 } {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
@@ -812,7 +815,10 @@ function loadRows(dbPath: string): {
          ORDER BY m.bioguide_id`,
       )
       .all() as Record<string, unknown>[];
+    // R3: the newest term start over EVERY member, filers or not, before the filter below
+    let newestTermStart = "";
     for (const r of metaRows) {
+      for (const t of parseTerms(r.terms == null ? null : String(r.terms)) ?? []) if (t.start > newestTermStart) newestTermStart = t.start;
       const b = String(r.bioguide_id);
       if (!txnBioguides.has(b) && !paperCounts.has(b)) continue;
       memberMeta.set(b, {
@@ -827,7 +833,7 @@ function loadRows(dbPath: string): {
       });
     }
 
-    return { txns, paper, memberMeta };
+    return { txns, paper, memberMeta, newestTermStart };
   } finally {
     db.close();
   }
@@ -923,7 +929,7 @@ export function getBuildData(): BuildData {
   const dataLicenseMd = readFileSync(path.join(buildDir, "DATA-LICENSE.md"), "utf-8");
   const noticeTxt = readFileSync(path.join(buildDir, "NOTICE"), "utf-8");
 
-  const { txns, paper, memberMeta } = loadRows(dbPath);
+  const { txns, paper, memberMeta, newestTermStart } = loadRows(dbPath);
   const cusipWithheldRows = countWithheldDisclosureRows(dbPath);
   const merged = mergeFeed(txns, paper);
 
@@ -967,6 +973,7 @@ export function getBuildData(): BuildData {
       const first = (g.txns[0] ?? g.paper[0])!;
       const chamber =
         meta?.chamber === "senate" || meta?.chamber === "house" ? meta.chamber : first.chamber;
+      const terms = parseTerms(meta?.terms ?? null);
       return {
         bioguide,
         name: meta?.name ?? first.name,
@@ -974,7 +981,8 @@ export function getBuildData(): BuildData {
         state: meta?.state ?? first.state,
         district: meta?.district ?? first.district,
         chamber,
-        servingSince: servingSince(meta?.terms ?? null),
+        servingSince: servingSince(terms),
+        formerEnd: formerEndYear(terms, generatedAtDate, newestTermStart) ?? undefined,
         filingCount: (meta?.txnFilingCount ?? 0) + (meta?.paperFilingCount ?? 0),
         txns: g.txns,
         paper: g.paper,
@@ -1598,6 +1606,7 @@ export function memberPayloadJson(build: BuildData, bioguide: string): string | 
       district: m.district,
       chamber: m.chamber,
       servingSince: m.servingSince,
+      formerEnd: m.formerEnd, // dropped by JSON.stringify while serving
       filingCount: m.filingCount,
       buildId: build.buildId,
       generatedAt: build.generatedAt,

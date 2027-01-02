@@ -52,6 +52,7 @@ import {
   tableFootReasonHtml,
   type PresentColumns,
   DATE_ANOMALY_NOTE,
+  affText,
 } from "../format.ts";
 import {
   type MemberEntity,
@@ -1239,14 +1240,18 @@ export function memberBody(
     : null;
   const chamberWord = m.chamber === "senate" ? "U.S. Senate" : "U.S. House";
   /* member-01 (adapted): the party code once, "since", and each committee
-     with its Chair mark; the member ID lives in the breadcrumb. */
+     with its Chair mark; the member ID lives in the breadcrumb. A departed
+     member (R2) reads former with the years served, in either chamber. */
+  const served = m.servingSince && m.servingSince !== m.formerEnd ? `${m.servingSince}–${m.formerEnd}` : m.formerEnd;
   const subline =
-    `<span class="aff ${partyClass(m.party)}">${esc(affTextOf(m))}</span>` +
-    ` · ${esc(chamberWord)}` +
-    (m.servingSince ? ` · since ${esc(m.servingSince)}` : "") +
-    (committeesNow ?? [])
-      .map((c) => ` · <span class="member-cmte">${esc(c.name)}${isChairRole(c.role) ? ` <span class="chair-badge">Chair</span>` : ""}</span>`)
-      .join("");
+    `<span class="aff ${partyClass(m.party)}">${esc(affText(m))}</span>` +
+    (m.formerEnd
+      ? ` · Former member of Congress · ${esc(served!)}`
+      : ` · ${esc(chamberWord)}` +
+        (m.servingSince ? ` · since ${esc(m.servingSince)}` : "") +
+        (committeesNow ?? [])
+          .map((c) => ` · <span class="member-cmte">${esc(c.name)}${isChairRole(c.role) ? ` <span class="chair-badge">Chair</span>` : ""}</span>`)
+          .join(""));
   const head =
     breadcrumb([
       { text: "/congress", href: "/congress/" },

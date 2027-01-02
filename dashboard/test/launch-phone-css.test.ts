@@ -457,3 +457,16 @@ test("R10 (launch integration): the scroll-region runtime runs on every page fro
   assert.deepEqual(problems('<div class="x" role="group" data-scroll-region="X">', "X"), ["own role or name"]);
   assert.deepEqual(problems('<div class="x" data-scroll-region="">', ""), ["empty name"]);
 });
+
+/* R2 (2027-01-02): at 721-1080px the home search box is 170px; its results panel
+   is widened so a departed member's "Former" status survives the subtitle ellipsis. */
+test("R2: the home search panel is 230px wide at 721-1080px, so S000244 Sensenbrenner's result keeps 'Former'", () => {
+  const chain: El[] = [{ tag: "html" }, { tag: "body" }, { tag: "header", classes: ["masthead", "masthead-search-first"] }, { tag: "div", classes: ["site-search"] }, { tag: "div", classes: ["search-panel"] }];
+  for (const width of [721, 768, 1080]) {
+    assert.equal(winning(CSS, chain, "width", { width })?.value, "230px", `width at ${width}px`);
+    assert.equal(winning(CSS, chain, "left", { width })?.value, "auto", `left at ${width}px beats .search-panel { left: -1px }`);
+  }
+  assert.equal(winning(CSS, chain, "left", DESKTOP)?.value, "-1px", "control: wider viewports keep the box-wide panel");
+  const plain: El[] = [chain[0]!, chain[1]!, { tag: "header", classes: ["masthead"] }, chain[3]!, chain[4]!];
+  assert.equal(winning(CSS, plain, "left", { width: 768 })?.value, "-1px", "control: pages without the emphasized search are unchanged");
+});
